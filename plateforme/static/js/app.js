@@ -7,7 +7,7 @@ const STATE = {
   layerCache: {},
   leafletLayers: {},
   basemaps: {},
-  activeBasemap: "positron",
+  activeBasemap: "osm",
   map: null,
   simOverlayGroup: null,
   simLastTarget: null, // { lon, lat, point_id }
@@ -183,7 +183,7 @@ function initMap() {
     ),
   };
 
-  STATE.basemaps.positron.addTo(map);
+  STATE.basemaps.osm.addTo(map);
   STATE.simOverlayGroup = L.layerGroup().addTo(map);
 
   map.on("mousemove", (e) => {
