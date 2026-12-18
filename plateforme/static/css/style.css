@@ -225,6 +225,16 @@ html, body {
   background: rgba(239, 68, 68, 0.22);
 }
 
+.btn-portal {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.38);
+  color: #7dd3fc;
+}
+.btn-portal:hover {
+  background: rgba(56, 189, 248, 0.26);
+  color: #ffffff;
+}
+
 .btn-group {
   display: flex;
   gap: 8px;
