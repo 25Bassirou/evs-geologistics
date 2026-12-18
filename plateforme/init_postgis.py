@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from werkzeug.security import generate_password_hash
+
 from db_config import get_conn
 
 SOURCE_DIR = Path(os.environ.get("EVS_DATA_DIR", str(Path(__file__).resolve().parent.parent)))
@@ -190,6 +192,17 @@ CREATE TABLE IF NOT EXISTS ventes_livraisons (
     statut TEXT NOT NULL DEFAULT 'Devis',
     notes TEXT,
     geom geometry(Point, 32628)
+);
+
+CREATE TABLE IF NOT EXISTS utilisateurs (
+    id SERIAL PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    full_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'transport_manager',
+    password_hash TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_login TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_site_evs_geom ON site_evs USING GIST (geom);
@@ -419,6 +432,23 @@ def ensure_postgis_initialized(source_dir: Path = SOURCE_DIR, force: bool = Fals
             # 8. Points de livraison
             counts["points_livraison"] = import_points_livraison(cur, source_dir, force=force)
             counts["ventes_livraisons"] = _table_count(cur, "ventes_livraisons")
+
+            # 9. Comptes utilisateurs EVS par défaut (synchrones avec EVS RSE GeoPortail + compte Transport)
+            default_users = [
+                ("admin@elephantvert.sn", "Directeur Système EVS", "super_admin", "Admin@EVS2026!"),
+                ("transport@elephantvert.sn", "Responsable Transport EVS", "transport_manager", "Transport@EVS2026!"),
+                ("rse@elephantvert.sn", "Responsable RSE Sénégal", "rse_manager", "Rse@EVS2026!"),
+            ]
+            for email, full_name, role, raw_pwd in default_users:
+                cur.execute(
+                    """
+                    INSERT INTO utilisateurs (email, full_name, role, password_hash, is_active)
+                    VALUES (%s, %s, %s, %s, TRUE)
+                    ON CONFLICT (email) DO NOTHING;
+                    """,
+                    (email, full_name, role, generate_password_hash(raw_pwd)),
+                )
+            counts["utilisateurs"] = _table_count(cur, "utilisateurs")
 
     return counts
 

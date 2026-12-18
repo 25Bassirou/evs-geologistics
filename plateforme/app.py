@@ -1,14 +1,18 @@
 """
-Application Web Flask pour la plateforme WebSIG EVS (Sénégal) connectée à PostgreSQL / PostGIS (`vente`).
+Application Web Flask pour la plateforme WebSIG Éléphant Vert Sénégal (EVS).
+Gère l'authentification utilisateur, les APIs géospatiales, le simulateur
+tarifaire, les ventes et la gestion des points de livraison.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from functools import wraps
 from pathlib import Path
+from typing import Any, Callable
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 
 from geo_engine import GeoPlatformEngine
 
@@ -16,22 +20,118 @@ RUNTIME_DIR = Path(__file__).resolve().parent
 SOURCE_DIR = Path(os.environ.get("EVS_DATA_DIR", str(RUNTIME_DIR.parent)))
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
+app.secret_key = os.environ.get("SECRET_KEY", "evs-senegal-transport-session-2026")
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
 engine = GeoPlatformEngine(source_dir=SOURCE_DIR, runtime_dir=RUNTIME_DIR)
 
 
+def _current_user() -> dict[str, Any] | None:
+    return session.get("user")
+
+
+def login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not _current_user():
+            return redirect(url_for("login_page"))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def api_login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not _current_user():
+            return jsonify({"error": "Authentification requise."}), 401
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def api_admin_required(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        u = _current_user()
+        if not u:
+            return jsonify({"error": "Authentification requise."}), 401
+        if u.get("role") not in ("super_admin", "transport_manager"):
+            return jsonify({"error": "Droits administrateur ou responsable transport requis."}), 403
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+# ---------------- AUTHENTIFICATION ----------------
+@app.route("/login", methods=["GET", "POST"])
+def login_page():
+    """Page de connexion avec identifiants utilisateurs EVS."""
+    if _current_user() and request.method == "GET":
+        return redirect(url_for("index"))
+
+    error = None
+    if request.method == "POST":
+        email = request.form.get("email", "")
+        password = request.form.get("password", "")
+        user = engine.authenticate_user(email, password)
+        if user:
+            session["user"] = user
+            return redirect(url_for("index"))
+        error = "Identifiants incorrects ou compte désactivé."
+
+    return render_template("login.html", error=error)
+
+
+@app.route("/logout", methods=["GET", "POST"])
+def logout_page():
+    """Déconnecte l'utilisateur courant."""
+    session.pop("user", None)
+    return redirect(url_for("login_page"))
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    """Connexion JSON API."""
+    payload = request.get_json(silent=True) or {}
+    user = engine.authenticate_user(payload.get("email", ""), payload.get("password", ""))
+    if not user:
+        return jsonify({"error": "Identifiants incorrects ou compte désactivé."}), 401
+    session["user"] = user
+    return jsonify({"user": user})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    session.pop("user", None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/me", methods=["GET"])
+def api_auth_me():
+    u = _current_user()
+    if not u:
+        return jsonify({"authenticated": False}), 401
+    return jsonify({"authenticated": True, "user": u})
+
+
+# ---------------- APPLICATION PRINCIPALE ----------------
 @app.route("/")
+@login_required
 def index() -> str:
     """Page principale de la plateforme WebSIG."""
-    return render_template("index.html")
+    return render_template("index.html", user=_current_user())
 
 
 @app.route("/api/meta", methods=["GET"])
 def api_meta():
-    """Métadonnées globales depuis PostgreSQL/PostGIS."""
+    """Métadonnées globales (utilisé aussi par le healthcheck Railway)."""
     return jsonify(engine.get_meta())
 
 
 @app.route("/api/layers/<layer_name>", methods=["GET"])
+@api_login_required
 def api_layer(layer_name: str):
     """Retourne une couche géographique au format GeoJSON WGS84."""
     try:
@@ -45,14 +145,16 @@ def api_layer(layer_name: str):
 
 
 @app.route("/api/analytics", methods=["GET"])
+@api_login_required
 def api_analytics():
-    """Retourne les KPIs et agrégations statistiques depuis PostgreSQL/PostGIS."""
+    """Retourne les KPIs et agrégations statistiques."""
     return jsonify(engine.get_analytics())
 
 
 @app.route("/api/simulate", methods=["POST"])
+@api_login_required
 def api_simulate():
-    """Calcule une simulation tarifaire et spatiale via PostGIS."""
+    """Calcule une simulation tarifaire et spatiale."""
     payload = request.get_json(silent=True) or {}
     try:
         result = engine.simulate_delivery(
@@ -67,6 +169,7 @@ def api_simulate():
 
 
 @app.route("/api/points", methods=["GET"])
+@api_login_required
 def api_list_points():
     """Liste tous les points de livraison enrichis."""
     fc = engine.get_points_wgs84()
@@ -74,8 +177,9 @@ def api_list_points():
 
 
 @app.route("/api/points", methods=["POST"])
+@api_login_required
 def api_create_point():
-    """Crée un nouveau point de livraison dans PostgreSQL avec enrichissement PostGIS."""
+    """Crée un nouveau point de livraison avec enrichissement spatial."""
     payload = request.get_json(silent=True) or {}
     if payload.get("lon") is None or payload.get("lat") is None:
         return jsonify({"error": "Les coordonnées lon et lat sont requises."}), 400
@@ -87,8 +191,9 @@ def api_create_point():
 
 
 @app.route("/api/points/<int:point_id>", methods=["PUT"])
+@api_login_required
 def api_update_point(point_id: int):
-    """Met à jour un point de livraison existant dans PostgreSQL."""
+    """Met à jour un point de livraison existant."""
     payload = request.get_json(silent=True) or {}
     try:
         updated = engine.update_point(point_id, payload)
@@ -100,6 +205,7 @@ def api_update_point(point_id: int):
 
 
 @app.route("/api/points/<int:point_id>", methods=["DELETE"])
+@api_login_required
 def api_delete_point(point_id: int):
     """Supprime un point de livraison."""
     if not engine.delete_point(point_id):
@@ -108,13 +214,15 @@ def api_delete_point(point_id: int):
 
 
 @app.route("/api/points/reset", methods=["POST"])
+@api_login_required
 def api_reset_points():
-    """Restaure les 98 points de livraison d'origine dans PostgreSQL."""
+    """Restaure les 98 points de livraison d'origine."""
     count = engine.reset_points_store()
     return jsonify({"reset": True, "count": count})
 
 
 @app.route("/api/points/export/geojson", methods=["GET"])
+@api_login_required
 def api_export_geojson():
     """Télécharge la couche des points de livraison en GeoJSON (WGS84)."""
     data = engine.get_points_wgs84()
@@ -126,6 +234,7 @@ def api_export_geojson():
 
 
 @app.route("/api/points/export/csv", methods=["GET"])
+@api_login_required
 def api_export_csv():
     """Télécharge la liste des points de livraison en CSV."""
     return Response(
@@ -137,12 +246,14 @@ def api_export_csv():
 
 # ---------------- VENTES & COMMANDES DE LIVRAISON ----------------
 @app.route("/api/ventes", methods=["GET"])
+@api_login_required
 def api_list_ventes():
-    """Liste les ventes / commandes enregistrées dans PostgreSQL (`ventes_livraisons`)."""
+    """Liste les ventes / commandes enregistrées."""
     return jsonify(engine.list_ventes())
 
 
 @app.route("/api/ventes", methods=["POST"])
+@api_login_required
 def api_create_vente():
     """Enregistre une nouvelle vente / commande de livraison."""
     payload = request.get_json(silent=True) or {}
@@ -154,6 +265,7 @@ def api_create_vente():
 
 
 @app.route("/api/ventes/<int:vente_id>", methods=["PATCH"])
+@api_login_required
 def api_update_vente(vente_id: int):
     """Met à jour le statut d'une vente."""
     payload = request.get_json(silent=True) or {}
@@ -167,6 +279,7 @@ def api_update_vente(vente_id: int):
 
 
 @app.route("/api/ventes/<int:vente_id>", methods=["DELETE"])
+@api_login_required
 def api_delete_vente(vente_id: int):
     """Supprime une vente."""
     if not engine.delete_vente(vente_id):
@@ -175,6 +288,7 @@ def api_delete_vente(vente_id: int):
 
 
 @app.route("/api/ventes/export/csv", methods=["GET"])
+@api_login_required
 def api_export_ventes_csv():
     """Exporte les ventes en CSV."""
     return Response(
@@ -182,6 +296,52 @@ def api_export_ventes_csv():
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=ventes_livraisons.csv"},
     )
+
+
+# ---------------- GESTION DES UTILISATEURS ----------------
+@app.route("/api/users", methods=["GET"])
+@api_admin_required
+def api_list_users():
+    return jsonify(engine.list_users())
+
+
+@app.route("/api/users", methods=["POST"])
+@api_admin_required
+def api_create_user():
+    payload = request.get_json(silent=True) or {}
+    try:
+        created = engine.create_user(
+            email=payload.get("email", ""),
+            full_name=payload.get("full_name", ""),
+            role=payload.get("role", "transport_manager"),
+            password=payload.get("password", ""),
+        )
+        return jsonify(created), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.route("/api/users/<int:user_id>", methods=["PATCH"])
+@api_admin_required
+def api_update_user(user_id: int):
+    payload = request.get_json(silent=True) or {}
+    try:
+        return jsonify(engine.update_user(user_id, payload))
+    except KeyError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.route("/api/users/<int:user_id>", methods=["DELETE"])
+@api_admin_required
+def api_delete_user(user_id: int):
+    current = _current_user()
+    if current and int(current["id"]) == user_id:
+        return jsonify({"error": "Impossible de supprimer votre propre compte connecté."}), 400
+    if not engine.delete_user(user_id):
+        return jsonify({"error": f"Utilisateur #{user_id} introuvable"}), 404
+    return jsonify({"deleted": user_id})
 
 
 if __name__ == "__main__":

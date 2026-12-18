@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from werkzeug.security import check_password_hash, generate_password_hash
+
 from db_config import get_conn
 from init_postgis import ensure_postgis_initialized, import_points_livraison, parse_tarif
 
@@ -739,3 +741,123 @@ class GeoPlatformEngine:
                 {"label": "Urbain", "count": kpi_pts["urbain_count"]},
             ],
         }
+
+    # ---------------- AUTHENTIFICATION & UTILISATEURS ----------------
+    def authenticate_user(self, email: str, password: str) -> dict[str, Any] | None:
+        """Vérifie les identifiants d'un utilisateur et retourne son profil s'il est valide."""
+        email_clean = (email or "").strip().lower()
+        if not email_clean or not password:
+            return None
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, email, full_name, role, password_hash, is_active
+                    FROM utilisateurs
+                    WHERE LOWER(email) = %s
+                    LIMIT 1;
+                    """,
+                    (email_clean,),
+                )
+                row = cur.fetchone()
+                if not row or not row["is_active"]:
+                    return None
+                if not check_password_hash(row["password_hash"], password):
+                    return None
+                cur.execute("UPDATE utilisateurs SET last_login = NOW() WHERE id = %s;", (row["id"],))
+                return {
+                    "id": row["id"],
+                    "email": row["email"],
+                    "full_name": row["full_name"],
+                    "role": row["role"],
+                }
+
+    def list_users(self) -> list[dict[str, Any]]:
+        """Liste les comptes utilisateurs (sans hash de mot de passe)."""
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, email, full_name, role, is_active,
+                           TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
+                           TO_CHAR(last_login AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_login
+                    FROM utilisateurs
+                    ORDER BY id;
+                    """
+                )
+                return [dict(r) for r in cur.fetchall()]
+
+    def create_user(self, email: str, full_name: str, role: str, password: str) -> dict[str, Any]:
+        """Crée un nouvel utilisateur EVS."""
+        email_clean = (email or "").strip().lower()
+        full_name = (full_name or "").strip()
+        if not email_clean or "@" not in email_clean:
+            raise ValueError("Adresse email invalide.")
+        if not full_name:
+            raise ValueError("Le nom complet est requis.")
+        if len(password or "") < 6:
+            raise ValueError("Le mot de passe doit contenir au moins 6 caractères.")
+        role_clean = role if role in ("super_admin", "transport_manager", "rse_manager", "viewer") else "transport_manager"
+
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM utilisateurs WHERE LOWER(email) = %s;", (email_clean,))
+                if cur.fetchone():
+                    raise ValueError("Un compte avec cet email existe déjà.")
+                cur.execute(
+                    """
+                    INSERT INTO utilisateurs (email, full_name, role, password_hash, is_active)
+                    VALUES (%s, %s, %s, %s, TRUE)
+                    RETURNING id, email, full_name, role, is_active,
+                              TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
+                              NULL::text AS last_login;
+                    """,
+                    (email_clean, full_name, role_clean, generate_password_hash(password)),
+                )
+                return dict(cur.fetchone())
+
+    def update_user(self, user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        """Met à jour un compte utilisateur (statut, rôle, nom, mot de passe)."""
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM utilisateurs WHERE id = %s;", (user_id,))
+                existing = cur.fetchone()
+                if not existing:
+                    raise KeyError(f"Utilisateur #{user_id} introuvable")
+                full_name = str(payload.get("full_name") or existing["full_name"]).strip()
+                role = str(payload.get("role") or existing["role"]).strip()
+                is_active = bool(payload["is_active"]) if "is_active" in payload else existing["is_active"]
+                new_pwd = payload.get("password")
+                if new_pwd:
+                    if len(str(new_pwd)) < 6:
+                        raise ValueError("Le mot de passe doit contenir au moins 6 caractères.")
+                    cur.execute(
+                        """
+                        UPDATE utilisateurs
+                        SET full_name=%s, role=%s, is_active=%s, password_hash=%s
+                        WHERE id=%s;
+                        """,
+                        (full_name, role, is_active, generate_password_hash(str(new_pwd)), user_id),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE utilisateurs SET full_name=%s, role=%s, is_active=%s WHERE id=%s;",
+                        (full_name, role, is_active, user_id),
+                    )
+                cur.execute(
+                    """
+                    SELECT id, email, full_name, role, is_active,
+                           TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
+                           TO_CHAR(last_login AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_login
+                    FROM utilisateurs WHERE id = %s;
+                    """,
+                    (user_id,),
+                )
+                return dict(cur.fetchone())
+
+    def delete_user(self, user_id: int) -> bool:
+        """Supprime un utilisateur."""
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM utilisateurs WHERE id = %s;", (user_id,))
+                return cur.rowcount > 0

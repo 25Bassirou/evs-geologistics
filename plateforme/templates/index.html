@@ -28,7 +28,7 @@
       </div>
       <div>
         <div class="brand-title">Éléphant Vert Sénégal</div>
-        <div class="brand-sub">Transport Camions &amp; Zones Tarifaires • PostGIS (<span class="mono">vente</span>)</div>
+        <div class="brand-sub">Transport Camions &amp; Zones de Desserte</div>
       </div>
     </div>
 
@@ -54,7 +54,7 @@
     </nav>
 
     <div class="topbar-actions">
-      <a class="btn btn-portal btn-sm" href="https://evs-geoportail-rse.up.railway.app" target="_blank" rel="noopener" title="Ouvrir l'interface EVS RSE GeoPortail">
+      <a class="btn btn-portal btn-sm" href="https://evs-geoportail-rse.up.railway.app" target="_blank" rel="noopener" title="Passer vers l'interface EVS RSE GeoPortail">
         🌐 GeoPortail RSE ↗
       </a>
       <button class="btn btn-ghost btn-sm" id="btn-focus-evs" title="Centrer la carte sur l'Usine EVS (départ camions)">
@@ -66,6 +66,15 @@
       <button class="btn btn-primary btn-sm" id="btn-quick-add">
         + Nouveau point
       </button>
+      {% if user and user.role in ['super_admin', 'transport_manager'] %}
+      <button class="btn btn-ghost btn-sm" id="btn-manage-users" title="Gérer les identifiants utilisateurs">
+        👥 Comptes
+      </button>
+      {% endif %}
+      {% if user %}
+      <span class="user-pill" title="{{ user.email }} ({{ user.role }})">{{ user.full_name }}</span>
+      <a class="btn btn-danger-ghost btn-sm" href="/logout" title="Se déconnecter">Quitter</a>
+      {% endif %}
     </div>
   </header>
 
@@ -409,8 +418,8 @@
     <div class="container">
       <div class="page-head">
         <div>
-          <h1>Ventes &amp; Commandes de Livraison (PostgreSQL)</h1>
-          <p class="muted">Historique des devis et commandes enregistrés dans la table <span class="mono">ventes_livraisons</span> de la base <span class="mono">vente</span>. Créez une vente directement depuis le Simulateur de Tarif.</p>
+          <h1>Ventes &amp; Commandes de Livraison</h1>
+          <p class="muted">Historique des devis et commandes de transport enregistrés. Créez une vente directement depuis la Planification &amp; Tarif Camion.</p>
         </div>
         <div class="btn-group">
           <button class="btn btn-primary btn-sm" id="btn-new-vente-from-tab">+ Nouvelle vente via Simulateur</button>
@@ -482,7 +491,7 @@
         </div>
         <div class="modal-foot">
           <button type="button" class="btn btn-ghost" id="btn-cancel-vente-modal">Annuler</button>
-          <button type="submit" class="btn btn-primary">Enregistrer dans PostgreSQL</button>
+          <button type="submit" class="btn btn-primary">Enregistrer la commande</button>
         </div>
       </form>
     </div>
@@ -554,6 +563,45 @@
           <button type="submit" class="btn btn-primary" id="btn-save-point">Enregistrer</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL GESTION UTILISATEURS -->
+  <div class="modal-backdrop hidden" id="users-modal">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>Gestion des Identifiants Utilisateurs EVS</h3>
+        <button class="icon-btn" id="btn-close-users-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="user-create-form" class="users-create-grid">
+          <input type="text" id="u-fullname" class="input" required placeholder="Nom complet (Ex: Moussa Ndiaye)" />
+          <input type="email" id="u-email" class="input" required placeholder="Email (@elephantvert.sn)" />
+          <select id="u-role" class="select">
+            <option value="transport_manager">Responsable Transport</option>
+            <option value="rse_manager">Responsable RSE</option>
+            <option value="super_admin">Super Administrateur</option>
+            <option value="viewer">Consultation</option>
+          </select>
+          <input type="password" id="u-password" class="input" required minlength="6" placeholder="Mot de passe (min 6 car.)" />
+          <button type="submit" class="btn btn-primary btn-sm">+ Créer</button>
+        </form>
+        <div class="table-scroll" style="max-height: 290px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nom</th>
+                <th>Email</th>
+                <th>Rôle</th>
+                <th>Statut</th>
+                <th>Dernière connexion</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 

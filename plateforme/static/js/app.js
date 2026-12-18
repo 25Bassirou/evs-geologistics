@@ -68,6 +68,10 @@ function toast(msg, isError = false) {
 
 async function apiJson(url, opts = {}) {
   const res = await fetch(url, opts);
+  if (res.status === 401) {
+    window.location.href = "/login";
+    throw new Error("Session expirée, reconnexion requise.");
+  }
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data.error || `Erreur HTTP ${res.status}`);
@@ -403,6 +407,16 @@ function bindUIEvents() {
     switchToMapTab();
     toast("Cliquez sur la carte ou choisissez une localité dans le simulateur pour créer une vente.");
   });
+
+  // Modal Utilisateurs
+  const usersBtn = document.getElementById("btn-manage-users");
+  if (usersBtn) {
+    usersBtn.addEventListener("click", openUsersModal);
+  }
+  document.getElementById("btn-close-users-modal").addEventListener("click", () => {
+    document.getElementById("users-modal").classList.add("hidden");
+  });
+  document.getElementById("user-create-form").addEventListener("submit", handleCreateUser);
 }
 
 function switchToMapTab() {
@@ -1365,7 +1379,7 @@ function renderVentesView() {
     <div class="kpi-card">
       <div class="kpi-title">Chiffre d'affaires transport estimé</div>
       <div class="kpi-value">${Math.round(caMid).toLocaleString("fr-FR")} F</div>
-      <div class="kpi-sub">Stocké dans PostgreSQL (vente)</div>
+      <div class="kpi-sub">Total des ventes actives</div>
     </div>
   `;
 
@@ -1460,7 +1474,7 @@ async function handleSaveVente(e) {
       body: JSON.stringify(payload),
     });
     closeVenteModal();
-    toast(`Vente #${created.id} enregistrée dans PostgreSQL (${created.client_nom}).`);
+    toast(`Vente #${created.id} enregistrée (${created.client_nom}).`);
     await loadVentes();
     refreshAnalytics();
   } catch (err) {
@@ -1499,4 +1513,88 @@ window.focusVenteOnMap = function (lat, lon) {
   switchToMapTab();
   STATE.map.flyTo([lat, lon], 11, { duration: 0.7 });
   runSimulation({ lat, lon }, false);
+};
+
+// ---------------- GESTION DES UTILISATEURS ----------------
+async function openUsersModal() {
+  document.getElementById("users-modal").classList.remove("hidden");
+  await loadUsers();
+}
+
+async function loadUsers() {
+  try {
+    const users = await apiJson("/api/users");
+    const roleLabels = {
+      super_admin: "Super Admin",
+      transport_manager: "Resp. Transport",
+      rse_manager: "Resp. RSE",
+      viewer: "Consultation",
+    };
+    document.getElementById("users-tbody").innerHTML = users
+      .map(
+        (u) => `
+      <tr>
+        <td><strong>${escapeHtml(u.full_name)}</strong></td>
+        <td class="mono small-text">${escapeHtml(u.email)}</td>
+        <td>${escapeHtml(roleLabels[u.role] || u.role)}</td>
+        <td><span class="tag ${u.is_active ? "tag-rural" : "tag-tarif"}">${u.is_active ? "Actif" : "Désactivé"}</span></td>
+        <td class="mono small-text">${escapeHtml(u.last_login || "Jamais")}</td>
+        <td>
+          <div class="action-links">
+            <button class="tbl-btn" onclick="toggleUserActive(${u.id}, ${!u.is_active})">${u.is_active ? "Désactiver" : "Activer"}</button>
+            <button class="tbl-btn danger" onclick="deleteUser(${u.id})">Suppr.</button>
+          </div>
+        </td>
+      </tr>`
+      )
+      .join("");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+async function handleCreateUser(e) {
+  e.preventDefault();
+  try {
+    const created = await apiJson("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        full_name: document.getElementById("u-fullname").value.trim(),
+        email: document.getElementById("u-email").value.trim(),
+        role: document.getElementById("u-role").value,
+        password: document.getElementById("u-password").value,
+      }),
+    });
+    document.getElementById("user-create-form").reset();
+    toast(`Compte créé : ${created.email}`);
+    await loadUsers();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+window.toggleUserActive = async function (userId, isActive) {
+  try {
+    await apiJson(`/api/users/${userId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_active: isActive }),
+    });
+    toast(isActive ? "Compte activé." : "Compte désactivé.");
+    await loadUsers();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.deleteUser = async function (userId) {
+  if (!confirm("Supprimer ce compte utilisateur ?")) return;
+  try {
+    await apiJson(`/api/users/${userId}`, { method: "DELETE" });
+    toast("Compte supprimé.");
+    await loadUsers();
+  } catch (err) {
+    toast(err.message, true);
+  }
 };
