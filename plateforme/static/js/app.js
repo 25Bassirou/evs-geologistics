@@ -45,6 +45,11 @@ const CONC_COLORS = {
 };
 
 // ---------------- UTILITAIRES ----------------
+function canWrite() {
+  const role = window.CURRENT_USER?.role || "";
+  return role === "super_admin" || role === "transport_manager";
+}
+
 function fmtFCFA(n) {
   return `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} FCFA`;
 }
@@ -250,8 +255,15 @@ function bindUIEvents() {
     switchToMapTab();
     STATE.map.flyTo(SENEGAL_CENTER, SENEGAL_ZOOM, { duration: 0.7 });
   });
-  document.getElementById("btn-quick-add").addEventListener("click", () => openPointModal());
-  document.getElementById("btn-table-add").addEventListener("click", () => openPointModal());
+  document.getElementById("btn-quick-add")?.addEventListener("click", () => openPointModal());
+  const tblAddBtn = document.getElementById("btn-table-add");
+  const resetBtn = document.getElementById("btn-reset-points");
+  if (!canWrite()) {
+    tblAddBtn?.classList.add("hidden");
+    resetBtn?.classList.add("hidden");
+    document.getElementById("btn-new-vente-from-tab")?.classList.add("hidden");
+  }
+  tblAddBtn?.addEventListener("click", () => openPointModal());
 
   // Fond de carte
   document.getElementById("basemap-select").addEventListener("change", (e) => {
@@ -762,7 +774,7 @@ function renderPointsLayer() {
             <strong>Concentration :</strong> ${escapeHtml(p.concentration)}
           </div>
           <div class="popup-actions">
-            <button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
+            ${canWrite() ? `<button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>` : ""}
           </div>
         </div>
       `;
@@ -934,11 +946,13 @@ function renderSimulationResult(r) {
     ? `${escapeHtml(r.nearest_route.Nom || "Tronçon")} (${escapeHtml(r.nearest_route.CLASS_DTGC)}, ${escapeHtml(r.nearest_route.REVET)}) à <strong>${r.nearest_route_km} km</strong>`
     : "Aucune route détectée à proximité";
 
-  const createBtn = !r.matched_point
+  const createBtn = canWrite() && !r.matched_point
     ? `<button class="btn btn-ghost btn-sm" id="btn-sim-to-point">+ Enregistrer comme point de livraison</button>`
     : "";
 
-  const saleBtn = `<button class="btn btn-primary btn-sm" id="btn-sim-to-vente">🛒 Enregistrer en Vente / Devis</button>`;
+  const saleBtn = canWrite()
+    ? `<button class="btn btn-primary btn-sm" id="btn-sim-to-vente">🛒 Enregistrer en Vente / Devis</button>`
+    : `<div class="sim-hint" style="text-align:center">Mode visualisation (lecture seule)</div>`;
 
   box.innerHTML = `
     <div class="sim-hero">
@@ -985,7 +999,7 @@ function renderSimulationResult(r) {
     ${createBtn}
   `;
 
-  document.getElementById("btn-sim-to-vente").addEventListener("click", () => openVenteModal(r));
+  document.getElementById("btn-sim-to-vente")?.addEventListener("click", () => openVenteModal(r));
 
   const saveBtn = document.getElementById("btn-sim-to-point");
   if (saveBtn) {
@@ -1235,8 +1249,8 @@ function renderPointsTable() {
         <td>
           <div class="action-links">
             <button class="tbl-btn" onclick="focusPointOnMap(${p.id})">Carte</button>
-            <button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
-            <button class="tbl-btn danger" onclick="deletePoint(${p.id})">Suppr.</button>
+            ${canWrite() ? `<button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
+            <button class="tbl-btn danger" onclick="deletePoint(${p.id})">Suppr.</button>` : ""}
           </div>
         </td>
       </tr>`
@@ -1408,16 +1422,20 @@ function renderVentesView() {
           <td class="mono">${v.dist_evs_km} km</td>
           <td><span class="tag tag-tarif">${montant}</span></td>
           <td>
-            <select class="select small-select" onchange="updateVenteStatut(${v.id}, this.value)">
-              ${["Devis", "Confirmée", "Livrée", "Annulée"]
-                .map((s) => `<option value="${s}" ${v.statut === s ? "selected" : ""}>${s}</option>`)
-                .join("")}
-            </select>
+            ${
+              canWrite()
+                ? `<select class="select small-select" onchange="updateVenteStatut(${v.id}, this.value)">
+                    ${["Devis", "Confirmée", "Livrée", "Annulée"]
+                      .map((s) => `<option value="${s}" ${v.statut === s ? "selected" : ""}>${s}</option>`)
+                      .join("")}
+                  </select>`
+                : `<span class="tag tag-rural">${escapeHtml(v.statut)}</span>`
+            }
           </td>
           <td>
             <div class="action-links">
               <button class="tbl-btn" onclick="focusVenteOnMap(${v.lat}, ${v.lon})">Carte</button>
-              <button class="tbl-btn danger" onclick="deleteVente(${v.id})">Suppr.</button>
+              ${canWrite() ? `<button class="tbl-btn danger" onclick="deleteVente(${v.id})">Suppr.</button>` : ""}
             </div>
           </td>
         </tr>`;
@@ -1527,6 +1545,7 @@ async function loadUsers() {
     const roleLabels = {
       super_admin: "Super Admin (2 portails)",
       transport_manager: "Resp. Transport",
+      directeur: "Directeur Général (Lecture seule)",
       transport_viewer: "Consultation Transport",
       rse_manager: "Resp. RSE",
       viewer: "Consultation",

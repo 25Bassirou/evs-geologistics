@@ -438,6 +438,7 @@ def ensure_postgis_initialized(source_dir: Path = SOURCE_DIR, force: bool = Fals
             default_users = [
                 ("admin@elephantvert.sn", "Directeur Système EVS", "super_admin", "Admin@EVS2026!"),
                 ("transport@elephantvert.sn", "Responsable Transport EVS", "transport_manager", "Transport@EVS2026!"),
+                ("directeur.transport@elephantvert.sn", "Directeur Général (Transport)", "directeur", "DirecteurTr@EVS2026!"),
             ]
             for email, full_name, role, raw_pwd in default_users:
                 cur.execute(

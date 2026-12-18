@@ -85,14 +85,27 @@ def api_login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
-def api_admin_required(fn: Callable[..., Any]) -> Callable[..., Any]:
+def api_write_required(fn: Callable[..., Any]) -> Callable[..., Any]:
     @wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         u = _current_user()
         if not u:
             return jsonify({"error": "Authentification requise."}), 401
         if u.get("role") not in ("super_admin", "transport_manager"):
-            return jsonify({"error": "Droits administrateur ou responsable transport requis."}), 403
+            return jsonify({"error": "Accès en lecture seule : modification non autorisée."}), 403
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def api_admin_required(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        u = _current_user()
+        if not u:
+            return jsonify({"error": "Authentification requise."}), 401
+        if u.get("role") != "super_admin":
+            return jsonify({"error": "Droits Super Administrateur requis."}), 403
         return fn(*args, **kwargs)
 
     return wrapper
@@ -102,6 +115,8 @@ def api_admin_required(fn: Callable[..., Any]) -> Callable[..., Any]:
 @app.route("/login", methods=["GET", "POST"])
 def login_page():
     """Page de connexion avec identifiants utilisateurs EVS."""
+    if request.method == "GET" and request.args.get("switch") == "1":
+        session.pop("user", None)
     if _current_user() and request.method == "GET":
         return redirect(url_for("index"))
 
@@ -150,15 +165,16 @@ def api_auth_me():
     return jsonify({"authenticated": True, "user": u})
 
 
+@app.route("/switch/to-rse", methods=["GET"])
 @app.route("/sso/to-rse", methods=["GET"])
 @login_required
 def sso_to_rse():
-    """Bascule SuperAdmin vers EVS RSE GeoPortail via SSO signé (même onglet)."""
+    """Bascule vers EVS RSE GeoPortail (SSO pour SuperAdmin, demande de connexion pour les autres)."""
     u = _current_user()
-    if not u or u.get("role") != "super_admin":
-        return jsonify({"error": "Accès inter-portails réservé au Super Administrateur."}), 403
-    token = _create_sso_token(u["email"])
-    return redirect(f"{RSE_PORTAL_URL.rstrip('/')}/?sso={quote(token)}")
+    if u and u.get("role") == "super_admin":
+        token = _create_sso_token(u["email"])
+        return redirect(f"{RSE_PORTAL_URL.rstrip('/')}/?sso={quote(token)}")
+    return redirect(f"{RSE_PORTAL_URL.rstrip('/')}/login?switch=1")
 
 
 @app.route("/sso/login", methods=["GET"])
@@ -236,7 +252,7 @@ def api_list_points():
 
 
 @app.route("/api/points", methods=["POST"])
-@api_login_required
+@api_write_required
 def api_create_point():
     """Crée un nouveau point de livraison avec enrichissement spatial."""
     payload = request.get_json(silent=True) or {}
@@ -250,7 +266,7 @@ def api_create_point():
 
 
 @app.route("/api/points/<int:point_id>", methods=["PUT"])
-@api_login_required
+@api_write_required
 def api_update_point(point_id: int):
     """Met à jour un point de livraison existant."""
     payload = request.get_json(silent=True) or {}
@@ -264,7 +280,7 @@ def api_update_point(point_id: int):
 
 
 @app.route("/api/points/<int:point_id>", methods=["DELETE"])
-@api_login_required
+@api_write_required
 def api_delete_point(point_id: int):
     """Supprime un point de livraison."""
     if not engine.delete_point(point_id):
@@ -273,7 +289,7 @@ def api_delete_point(point_id: int):
 
 
 @app.route("/api/points/reset", methods=["POST"])
-@api_login_required
+@api_write_required
 def api_reset_points():
     """Restaure les 98 points de livraison d'origine."""
     count = engine.reset_points_store()
@@ -312,7 +328,7 @@ def api_list_ventes():
 
 
 @app.route("/api/ventes", methods=["POST"])
-@api_login_required
+@api_write_required
 def api_create_vente():
     """Enregistre une nouvelle vente / commande de livraison."""
     payload = request.get_json(silent=True) or {}
@@ -324,7 +340,7 @@ def api_create_vente():
 
 
 @app.route("/api/ventes/<int:vente_id>", methods=["PATCH"])
-@api_login_required
+@api_write_required
 def api_update_vente(vente_id: int):
     """Met à jour le statut d'une vente."""
     payload = request.get_json(silent=True) or {}
@@ -338,7 +354,7 @@ def api_update_vente(vente_id: int):
 
 
 @app.route("/api/ventes/<int:vente_id>", methods=["DELETE"])
-@api_login_required
+@api_write_required
 def api_delete_vente(vente_id: int):
     """Supprime une vente."""
     if not engine.delete_vente(vente_id):
