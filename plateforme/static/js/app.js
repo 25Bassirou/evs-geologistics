@@ -1,0 +1,1493 @@
+/* EVS GeoLogistics — Contrôleur Frontend WebSIG, Simulateur, Dashboard & CRUD */
+
+const STATE = {
+  meta: null,
+  analytics: null,
+  pointsRaw: [],
+  layerCache: {},
+  leafletLayers: {},
+  basemaps: {},
+  activeBasemap: "positron",
+  map: null,
+  simOverlayGroup: null,
+  simLastTarget: null, // { lon, lat, point_id }
+  simLastResult: null,
+  ventes: [],
+  pickModeForForm: false,
+  polygonOpacity: 0.35,
+  charts: {},
+};
+
+const SENEGAL_CENTER = [14.48, -14.6];
+const SENEGAL_ZOOM = 7;
+
+// Palettes thématiques
+const ZONE_COLORS = {
+  "20 km": "#10b981",
+  "50 km": "#34d399",
+  "150 km": "#84cc16",
+  "200 km": "#eab308",
+  "250 km": "#f59e0b",
+  "350 km": "#f97316",
+  "400 km": "#ef4444",
+  "550 km": "#dc2626",
+  "650 km": "#991b1b",
+  "Vélin-Kolda-Sédhiou": "#a855f7",
+  "ZIG-Bignona-Oussouye": "#ec4899",
+};
+
+const CONC_COLORS = {
+  "Trés élevée": "#b91c1c",
+  "Elevée": "#ea580c",
+  "Moyenne": "#f59e0b",
+  "Faible": "#84cc16",
+  "Trés faible": "#22c55e",
+};
+
+// ---------------- UTILITAIRES ----------------
+function fmtFCFA(n) {
+  return `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} FCFA`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function toast(msg, isError = false) {
+  const box = document.getElementById("toast-container");
+  const el = document.createElement("div");
+  el.className = `toast${isError ? " error" : ""}`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
+
+async function apiJson(url, opts = {}) {
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `Erreur HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function getPointColor(p, mode) {
+  if (mode === "milieu") {
+    return p.MILIEU === "URBAIN" ? "#38bdf8" : "#10b981";
+  }
+  if (mode === "concentration") {
+    return CONC_COLORS[p.concentration] || "#94a3b8";
+  }
+  // mode === "tarif"
+  const t = Number(p.tarif_mid || 0);
+  if (t <= 5000) return "#10b981";
+  if (t <= 8000) return "#84cc16";
+  if (t <= 12000) return "#f59e0b";
+  if (t <= 16000) return "#f97316";
+  return "#ef4444";
+}
+
+// ---------------- INITIALISATION ----------------
+document.addEventListener("DOMContentLoaded", async () => {
+  initNavigation();
+  initMap();
+  bindUIEvents();
+
+  try {
+    STATE.meta = await apiJson("/api/meta");
+    populateReferenceDropdowns();
+    await loadPointsAndRender();
+    await ensureLayerLoaded("zones_tarifaires", true);
+    await ensureLayerLoaded("limites_regionales", true);
+    await ensureLayerLoaded("site_evs", true);
+    updateDynamicLegend();
+    // Charger analytics et ventes en arrière-plan
+    refreshAnalytics();
+    loadVentes();
+  } catch (err) {
+    toast(`Erreur d'initialisation : ${err.message}`, true);
+  }
+});
+
+function initNavigation() {
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.view;
+      document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(`view-${target}`).classList.add("active");
+
+      if (target === "map" && STATE.map) {
+        setTimeout(() => STATE.map.invalidateSize(), 60);
+      } else if (target === "dashboard") {
+        refreshAnalytics();
+      } else if (target === "table") {
+        renderPointsTable();
+      } else if (target === "ventes") {
+        loadVentes();
+      }
+    });
+  });
+}
+
+function initMap() {
+  const map = L.map("map", {
+    center: SENEGAL_CENTER,
+    zoom: SENEGAL_ZOOM,
+    zoomControl: true,
+    preferCanvas: true,
+  });
+
+  // Panes pour ordre d'affichage propre
+  map.createPane("polygonsPane");
+  map.getPane("polygonsPane").style.zIndex = 310;
+  map.createPane("adminPane");
+  map.getPane("adminPane").style.zIndex = 330;
+  map.createPane("routesPane");
+  map.getPane("routesPane").style.zIndex = 360;
+  map.createPane("pointsPane");
+  map.getPane("pointsPane").style.zIndex = 420;
+  map.createPane("simPane");
+  map.getPane("simPane").style.zIndex = 470;
+
+  STATE.basemaps = {
+    positron: L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxZoom: 19,
+    }),
+    osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 19,
+    }),
+    dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxZoom: 19,
+    }),
+    satellite: L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "Tiles &copy; Esri", maxZoom: 18 }
+    ),
+  };
+
+  STATE.basemaps.positron.addTo(map);
+  STATE.simOverlayGroup = L.layerGroup().addTo(map);
+
+  map.on("mousemove", (e) => {
+    document.getElementById("coords-bar").textContent =
+      `Lat: ${e.latlng.lat.toFixed(5)}° | Lon: ${e.latlng.lng.toFixed(5)}°`;
+  });
+
+  map.on("click", (e) => {
+    const lon = Number(e.latlng.lng.toFixed(6));
+    const lat = Number(e.latlng.lat.toFixed(6));
+    if (STATE.pickModeForForm) {
+      STATE.pickModeForForm = false;
+      updateBannerMode(false);
+      document.getElementById("f-lon").value = lon;
+      document.getElementById("f-lat").value = lat;
+      document.getElementById("point-modal").classList.remove("hidden");
+      toast(`Coordonnées capturées : ${lat}, ${lon}`);
+      return;
+    }
+    runSimulation({ lon, lat });
+  });
+
+  STATE.map = map;
+}
+
+function updateBannerMode(isPicking) {
+  const banner = document.getElementById("map-mode-banner");
+  const txt = document.getElementById("map-mode-text");
+  if (isPicking) {
+    banner.classList.add("picking");
+    txt.textContent = "Mode sélection : cliquez sur la carte pour placer le nouveau point de livraison";
+  } else {
+    banner.classList.remove("picking");
+    txt.textContent = "Cliquez n'importe où sur la carte pour simuler un tarif de livraison depuis le Site EVS";
+  }
+}
+
+function bindUIEvents() {
+  // Panneaux latéraux
+  document.getElementById("btn-toggle-left").addEventListener("click", () => {
+    document.getElementById("panel-left").classList.add("collapsed");
+    document.getElementById("btn-reopen-left").classList.remove("hidden");
+    setTimeout(() => STATE.map.invalidateSize(), 60);
+  });
+  document.getElementById("btn-reopen-left").addEventListener("click", () => {
+    document.getElementById("panel-left").classList.remove("collapsed");
+    document.getElementById("btn-reopen-left").classList.add("hidden");
+    setTimeout(() => STATE.map.invalidateSize(), 60);
+  });
+  document.getElementById("btn-toggle-right").addEventListener("click", () => {
+    document.getElementById("panel-right").classList.add("collapsed");
+    document.getElementById("btn-reopen-right").classList.remove("hidden");
+    setTimeout(() => STATE.map.invalidateSize(), 60);
+  });
+  document.getElementById("btn-reopen-right").addEventListener("click", () => {
+    document.getElementById("panel-right").classList.remove("collapsed");
+    document.getElementById("btn-reopen-right").classList.add("hidden");
+    setTimeout(() => STATE.map.invalidateSize(), 60);
+  });
+
+  // Topbar actions
+  document.getElementById("btn-focus-evs").addEventListener("click", () => {
+    switchToMapTab();
+    if (STATE.meta?.site_evs) {
+      STATE.map.flyTo([STATE.meta.site_evs.lat, STATE.meta.site_evs.lon], 11, { duration: 0.8 });
+    }
+  });
+  document.getElementById("btn-fit-senegal").addEventListener("click", () => {
+    switchToMapTab();
+    STATE.map.flyTo(SENEGAL_CENTER, SENEGAL_ZOOM, { duration: 0.7 });
+  });
+  document.getElementById("btn-quick-add").addEventListener("click", () => openPointModal());
+  document.getElementById("btn-table-add").addEventListener("click", () => openPointModal());
+
+  // Fond de carte
+  document.getElementById("basemap-select").addEventListener("change", (e) => {
+    const next = e.target.value;
+    if (STATE.basemaps[STATE.activeBasemap]) {
+      STATE.map.removeLayer(STATE.basemaps[STATE.activeBasemap]);
+    }
+    STATE.basemaps[next].addTo(STATE.map);
+    STATE.activeBasemap = next;
+  });
+
+  // Couches checkboxes
+  document.querySelectorAll('#layer-controls input[type="checkbox"]').forEach((cb) => {
+    cb.addEventListener("change", async () => {
+      const name = cb.dataset.layer;
+      if (name === "heatmap") {
+        document.getElementById("heatmap-options").classList.toggle("hidden", !cb.checked);
+      }
+      if (cb.checked) {
+        await ensureLayerLoaded(name, true);
+      } else if (STATE.leafletLayers[name]) {
+        STATE.map.removeLayer(STATE.leafletLayers[name]);
+      }
+      updateDynamicLegend();
+    });
+  });
+
+  // Presets thématiques
+  document.querySelectorAll(".preset-pills .pill").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      document.querySelectorAll(".preset-pills .pill").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      const preset = btn.dataset.preset;
+      const desired = {
+        tarif: ["site_evs", "points", "zones_tarifaires", "limites_regionales"],
+        heatmap: ["site_evs", "heatmap", "limites_regionales"],
+        concentration: ["site_evs", "points", "concentration", "limites_regionales"],
+        routes: ["site_evs", "points", "routes", "limites_regionales"],
+        admin: ["site_evs", "points", "limites_regionales", "limites_departementales", "chefs_lieux"],
+      }[preset];
+
+      document.getElementById("heatmap-options").classList.toggle("hidden", !desired.includes("heatmap"));
+
+      for (const cb of document.querySelectorAll('#layer-controls input[type="checkbox"]')) {
+        const shouldOn = desired.includes(cb.dataset.layer);
+        cb.checked = shouldOn;
+        if (shouldOn) {
+          await ensureLayerLoaded(cb.dataset.layer, true);
+        } else if (STATE.leafletLayers[cb.dataset.layer]) {
+          STATE.map.removeLayer(STATE.leafletLayers[cb.dataset.layer]);
+        }
+      }
+      if (preset === "concentration") {
+        document.getElementById("map-color-mode").value = "concentration";
+        renderPointsLayer();
+      } else if (preset === "tarif") {
+        document.getElementById("map-color-mode").value = "tarif";
+        renderPointsLayer();
+      }
+      updateDynamicLegend();
+    });
+  });
+
+  // Options Carte de chaleur
+  document.getElementById("heatmap-metric").addEventListener("change", () => {
+    renderHeatmapLayer();
+    updateDynamicLegend();
+  });
+  document.getElementById("heatmap-radius").addEventListener("input", (e) => {
+    document.getElementById("heat-radius-val").textContent = `${e.target.value} px`;
+    renderHeatmapLayer();
+  });
+
+  // Opacité polygones
+  document.getElementById("polygon-opacity").addEventListener("input", (e) => {
+    STATE.polygonOpacity = Number(e.target.value) / 100;
+    document.getElementById("opacity-val").textContent = `${e.target.value}%`;
+    ["zones_tarifaires", "concentration"].forEach((name) => {
+      if (STATE.leafletLayers[name]) {
+        STATE.leafletLayers[name].setStyle({ fillOpacity: STATE.polygonOpacity });
+      }
+    });
+  });
+
+  // Filtres carte
+  ["map-search", "map-filter-region", "map-filter-milieu", "map-color-mode"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", () => {
+      renderPointsLayer();
+      renderHeatmapLayer();
+      updateDynamicLegend();
+    });
+  });
+
+  // Simulateur
+  document.getElementById("sim-point-select").addEventListener("change", (e) => {
+    const pid = e.target.value;
+    if (!pid) return;
+    runSimulation({ point_id: Number(pid) });
+  });
+
+  document.getElementById("sim-tonnage").addEventListener("input", () => {
+    if (STATE.simLastTarget) {
+      runSimulation(STATE.simLastTarget, false);
+    }
+  });
+
+  document.querySelectorAll(".tonnage-presets .mini-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tonnage-presets .mini-pill").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("sim-tonnage").value = btn.dataset.ton;
+      if (STATE.simLastTarget) {
+        runSimulation(STATE.simLastTarget, false);
+      }
+    });
+  });
+
+  // Tableau filtres & actions
+  ["tbl-search", "tbl-region", "tbl-milieu", "tbl-zone"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", renderPointsTable);
+  });
+
+  document.getElementById("btn-reset-points").addEventListener("click", async () => {
+    if (!confirm("Restaurer la liste initiale des 98 points de livraison d'origine ?")) return;
+    try {
+      await apiJson("/api/points/reset", { method: "POST" });
+      await loadPointsAndRender();
+      refreshAnalytics();
+      toast("Les 98 points d'origine ont été restaurés.");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  document.getElementById("btn-refresh-analytics").addEventListener("click", () => refreshAnalytics(true));
+
+  // Modal Point
+  document.getElementById("btn-close-modal").addEventListener("click", closePointModal);
+  document.getElementById("btn-cancel-modal").addEventListener("click", closePointModal);
+  document.getElementById("btn-pick-on-map").addEventListener("click", () => {
+    document.getElementById("point-modal").classList.add("hidden");
+    switchToMapTab();
+    STATE.pickModeForForm = true;
+    updateBannerMode(true);
+  });
+  document.getElementById("point-form").addEventListener("submit", handleSavePoint);
+
+  // Modal Vente & onglet Ventes
+  document.getElementById("btn-close-vente-modal").addEventListener("click", closeVenteModal);
+  document.getElementById("btn-cancel-vente-modal").addEventListener("click", closeVenteModal);
+  document.getElementById("vente-form").addEventListener("submit", handleSaveVente);
+  document.getElementById("btn-new-vente-from-tab").addEventListener("click", () => {
+    switchToMapTab();
+    toast("Cliquez sur la carte ou choisissez une localité dans le simulateur pour créer une vente.");
+  });
+}
+
+function switchToMapTab() {
+  document.querySelector('.nav-tab[data-view="map"]').click();
+}
+
+function populateReferenceDropdowns() {
+  const regSelects = [
+    document.getElementById("map-filter-region"),
+    document.getElementById("tbl-region"),
+  ];
+  for (const sel of regSelects) {
+    sel.innerHTML = '<option value="">Toutes régions</option>';
+    (STATE.meta.regions || []).forEach((r) => {
+      const opt = document.createElement("option");
+      opt.value = r;
+      opt.textContent = r;
+      sel.appendChild(opt);
+    });
+  }
+
+  const tblZone = document.getElementById("tbl-zone");
+  tblZone.innerHTML = '<option value="">Toutes tranches</option>';
+  (STATE.meta.distances_points || []).forEach((d) => {
+    const opt = document.createElement("option");
+    opt.value = d;
+    opt.textContent = d;
+    tblZone.appendChild(opt);
+  });
+}
+
+// ---------------- GESTION DES COUCHES CARTOGRAPHIQUES ----------------
+async function ensureLayerLoaded(name, addToMap = false) {
+  if (name === "points") {
+    renderPointsLayer();
+    if (addToMap && STATE.leafletLayers.points && !STATE.map.hasLayer(STATE.leafletLayers.points)) {
+      STATE.leafletLayers.points.addTo(STATE.map);
+    }
+    return;
+  }
+  if (name === "heatmap") {
+    renderHeatmapLayer(addToMap);
+    return;
+  }
+
+  if (!STATE.layerCache[name]) {
+    STATE.layerCache[name] = await apiJson(`/api/layers/${name}`);
+  }
+  if (!STATE.leafletLayers[name]) {
+    STATE.leafletLayers[name] = buildLeafletLayer(name, STATE.layerCache[name]);
+  }
+  if (addToMap && !STATE.map.hasLayer(STATE.leafletLayers[name])) {
+    STATE.leafletLayers[name].addTo(STATE.map);
+  }
+}
+
+function buildLeafletLayer(name, geojson) {
+  if (name === "site_evs") {
+    return L.geoJSON(geojson, {
+      pane: "simPane",
+      pointToLayer: (_, latlng) =>
+        L.marker(latlng, {
+          icon: L.divIcon({
+            className: "",
+            html: '<div class="evs-marker-wrap"><div class="evs-pulse-ring"></div><div class="evs-core"></div></div>',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+          }),
+        }),
+      onEachFeature: (ft, layer) => {
+        const p = ft.properties;
+        layer.bindPopup(
+          `<div class="popup-card">
+            <div class="popup-title">🏭 ${escapeHtml(p.Name || "Site EVS")}</div>
+            <div class="popup-meta">
+              Hub logistique central (Origine des livraisons)<br/>
+              UTM 28N : <span class="mono">${p.X}, ${p.Y}</span>
+            </div>
+          </div>`
+        );
+      },
+    });
+  }
+
+  if (name === "zones_tarifaires") {
+    return L.geoJSON(geojson, {
+      pane: "polygonsPane",
+      style: (ft) => {
+        const col = ZONE_COLORS[ft.properties.Zones] || "#64748b";
+        return {
+          color: col,
+          weight: 1.5,
+          opacity: 0.85,
+          fillColor: col,
+          fillOpacity: STATE.polygonOpacity,
+        };
+      },
+      onEachFeature: (ft, layer) => {
+        const p = ft.properties;
+        layer.bindTooltip(`Zone ${p.Zones} • ${p.tarif_label}`, { sticky: true });
+      },
+    });
+  }
+
+  if (name === "concentration") {
+    return L.geoJSON(geojson, {
+      pane: "polygonsPane",
+      style: (ft) => {
+        const col = CONC_COLORS[ft.properties["Degré"]] || "#94a3b8";
+        return {
+          color: col,
+          weight: 1,
+          opacity: 0.75,
+          fillColor: col,
+          fillOpacity: STATE.polygonOpacity,
+        };
+      },
+      onEachFeature: (ft, layer) => {
+        layer.bindTooltip(`Concentration 20 km : ${ft.properties["Degré"]}`, { sticky: true });
+      },
+    });
+  }
+
+  if (name === "limites_regionales") {
+    return L.geoJSON(geojson, {
+      pane: "adminPane",
+      interactive: false,
+      style: {
+        color: "#94a3b8",
+        weight: 1.6,
+        opacity: 0.8,
+        fillOpacity: 0,
+      },
+    });
+  }
+
+  if (name === "limites_departementales") {
+    return L.geoJSON(geojson, {
+      pane: "adminPane",
+      style: {
+        color: "#64748b",
+        weight: 1,
+        dashArray: "4 4",
+        opacity: 0.75,
+        fillOpacity: 0,
+      },
+      onEachFeature: (ft, layer) => {
+        const p = ft.properties;
+        layer.bindTooltip(`Dépt : ${p.DEPT} (${p.REG})`, { sticky: true });
+      },
+    });
+  }
+
+  if (name === "routes") {
+    return L.geoJSON(geojson, {
+      pane: "routesPane",
+      style: (ft) => {
+        const p = ft.properties;
+        const isBitume = p.REVET === "Bitumé";
+        const cls = p.CLASS_DTGC;
+        let color = "#fb923c";
+        let weight = 1.6;
+        if (cls === "Autoroute") {
+          color = "#f43f5e";
+          weight = 3.2;
+        } else if (cls === "Nationale") {
+          color = "#f59e0b";
+          weight = 2.4;
+        } else if (cls === "Régionale") {
+          color = "#38bdf8";
+          weight = 1.8;
+        }
+        return {
+          color,
+          weight,
+          opacity: isBitume ? 0.9 : 0.65,
+          dashArray: isBitume ? null : "5 4",
+        };
+      },
+      onEachFeature: (ft, layer) => {
+        const p = ft.properties;
+        layer.bindTooltip(
+          `${p.Nom || "Route"} • ${p.CLASS_DTGC} (${p.REVET}) • ${p.length_km || "?"} km`,
+          { sticky: true }
+        );
+      },
+    });
+  }
+
+  if (name === "chefs_lieux") {
+    return L.geoJSON(geojson, {
+      pane: "pointsPane",
+      pointToLayer: (ft, latlng) =>
+        L.circleMarker(latlng, {
+          radius: 5.5,
+          color: "#ffffff",
+          weight: 1.5,
+          fillColor: "#c084fc",
+          fillOpacity: 0.95,
+        }),
+      onEachFeature: (ft, layer) => {
+        const p = ft.properties;
+        layer.bindTooltip(`Chef-lieu : ${p.REG}`, { direction: "top" });
+      },
+    });
+  }
+
+  return L.geoJSON(geojson);
+}
+
+// ---------------- POINTS DE LIVRAISON (CARTE + LISTE) ----------------
+async function loadPointsAndRender() {
+  const fc = await apiJson("/api/layers/points");
+  STATE.layerCache.points = fc;
+  STATE.pointsRaw = fc.features.map((f) => f.properties);
+
+  document.getElementById("nav-points-count").textContent = STATE.pointsRaw.length;
+  document.getElementById("lc-points").textContent = STATE.pointsRaw.length;
+
+  populateSimulatorPointsSelect();
+  renderPointsLayer();
+  renderHeatmapLayer();
+  renderPointsTable();
+}
+
+function renderHeatmapLayer(forceAdd = false) {
+  if (!STATE.map || typeof L.heatLayer !== "function") return;
+  const cb = document.querySelector('#layer-controls input[data-layer="heatmap"]');
+  const isEnabled = forceAdd || (cb && cb.checked);
+
+  if (STATE.leafletLayers.heatmap) {
+    STATE.map.removeLayer(STATE.leafletLayers.heatmap);
+  }
+
+  const metric = document.getElementById("heatmap-metric").value;
+  const radius = Number(document.getElementById("heatmap-radius").value) || 28;
+  let heatPoints = [];
+
+  if (metric === "ventes") {
+    const activeVentes = (STATE.ventes || []).filter((v) => v.statut !== "Annulée" && v.lat && v.lon);
+    const maxTon = Math.max(1, ...activeVentes.map((v) => Number(v.tonnage || 1)));
+    heatPoints = activeVentes.map((v) => [v.lat, v.lon, Math.max(0.25, Number(v.tonnage || 1) / maxTon)]);
+    document.getElementById("lc-heat").textContent = activeVentes.length;
+  } else {
+    const filtered = getFilteredMapPoints();
+    const maxTarif = Math.max(1, ...filtered.map((p) => Number(p.tarif_mid || 0)));
+    heatPoints = filtered.map((p) => {
+      const intensity = metric === "tarif" ? Math.max(0.15, Number(p.tarif_mid || 0) / maxTarif) : 0.75;
+      return [p.lat, p.lon, intensity];
+    });
+    document.getElementById("lc-heat").textContent = filtered.length;
+  }
+
+  const heat = L.heatLayer(heatPoints, {
+    radius,
+    blur: Math.round(radius * 0.72),
+    maxZoom: 11,
+    minOpacity: 0.35,
+    gradient: {
+      0.15: "#22d3ee",
+      0.4: "#4ade80",
+      0.65: "#facc15",
+      0.85: "#f97316",
+      1.0: "#ef4444",
+    },
+  });
+
+  STATE.leafletLayers.heatmap = heat;
+  if (isEnabled) {
+    heat.addTo(STATE.map);
+  }
+}
+
+function populateSimulatorPointsSelect() {
+  const sel = document.getElementById("sim-point-select");
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">-- Ou choisir un point référencé --</option>';
+  const sorted = [...STATE.pointsRaw].sort((a, b) => a.LOCALITE.localeCompare(b.LOCALITE));
+  sorted.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = `${p.LOCALITE} (${p.REGION} • ${p.tarif_label})`;
+    sel.appendChild(opt);
+  });
+  if (cur) sel.value = cur;
+}
+
+function getFilteredMapPoints() {
+  const q = document.getElementById("map-search").value.trim().toLowerCase();
+  const reg = document.getElementById("map-filter-region").value;
+  const mil = document.getElementById("map-filter-milieu").value;
+  return STATE.pointsRaw.filter((p) => {
+    if (reg && p.REGION !== reg) return false;
+    if (mil && p.MILIEU !== mil) return false;
+    if (q) {
+      const hay = `${p.LOCALITE} ${p.COMMUNE} ${p.DEPARTEMEN} ${p.REGION} ${p.Distance}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderPointsLayer() {
+  if (!STATE.map) return;
+  if (STATE.leafletLayers.points) {
+    STATE.map.removeLayer(STATE.leafletLayers.points);
+  }
+
+  const filtered = getFilteredMapPoints();
+  const mode = document.getElementById("map-color-mode").value;
+  document.getElementById("map-filter-status").textContent =
+    `${filtered.length} / ${STATE.pointsRaw.length} points affichés`;
+
+  const group = L.layerGroup();
+  filtered.forEach((p) => {
+    const col = getPointColor(p, mode);
+    const marker = L.circleMarker([p.lat, p.lon], {
+      pane: "pointsPane",
+      radius: 6.5,
+      color: "#0f172a",
+      weight: 1.5,
+      fillColor: col,
+      fillOpacity: 0.95,
+    });
+
+    marker.bindTooltip(`${p.LOCALITE} • ${p.tarif_label}`, { direction: "top" });
+    marker.on("click", (ev) => {
+      L.DomEvent.stopPropagation(ev);
+      if (STATE.pickModeForForm) return;
+      document.getElementById("sim-point-select").value = String(p.id);
+      runSimulation({ point_id: p.id });
+
+      const popupHtml = `
+        <div class="popup-card">
+          <div class="popup-title">${escapeHtml(p.LOCALITE)}</div>
+          <div class="popup-meta">
+            <strong>Commune :</strong> ${escapeHtml(p.COMMUNE)}<br/>
+            <strong>Dépt / Région :</strong> ${escapeHtml(p.DEPARTEMEN)} / ${escapeHtml(p.REGION)}<br/>
+            <strong>Milieu :</strong> ${escapeHtml(p.MILIEU)}<br/>
+            <strong>Zone :</strong> ${escapeHtml(p.Distance)}<br/>
+            <strong>Tarif / T :</strong> <span class="mono">${escapeHtml(p.tarif_label)}</span><br/>
+            <strong>Dist. Site EVS :</strong> ${p.dist_evs_km} km<br/>
+            <strong>Concentration :</strong> ${escapeHtml(p.concentration)}
+          </div>
+          <div class="popup-actions">
+            <button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
+          </div>
+        </div>
+      `;
+      marker.bindPopup(popupHtml).openPopup();
+    });
+
+    marker.addTo(group);
+  });
+
+  STATE.leafletLayers.points = group;
+  const cb = document.querySelector('#layer-controls input[data-layer="points"]');
+  if (!cb || cb.checked) {
+    group.addTo(STATE.map);
+  }
+}
+
+function updateDynamicLegend() {
+  const box = document.getElementById("dynamic-legend");
+  const mode = document.getElementById("map-color-mode").value;
+  let html = "";
+
+  if (mode === "tarif") {
+    html += `<div class="legend-group-title">Points — Tarif / Tonne</div>
+      <div class="legend-row"><span class="legend-color" style="background:#10b981"></span>≤ 5 000 FCFA</div>
+      <div class="legend-row"><span class="legend-color" style="background:#84cc16"></span>5 001 – 8 000 FCFA</div>
+      <div class="legend-row"><span class="legend-color" style="background:#f59e0b"></span>8 001 – 12 000 FCFA</div>
+      <div class="legend-row"><span class="legend-color" style="background:#f97316"></span>12 001 – 16 000 FCFA</div>
+      <div class="legend-row"><span class="legend-color" style="background:#ef4444"></span>&gt; 16 000 FCFA</div>`;
+  } else if (mode === "milieu") {
+    html += `<div class="legend-group-title">Points — Milieu</div>
+      <div class="legend-row"><span class="legend-color" style="background:#38bdf8"></span>URBAIN</div>
+      <div class="legend-row"><span class="legend-color" style="background:#10b981"></span>RURAL</div>`;
+  } else {
+    html += `<div class="legend-group-title">Concentration 20 km</div>`;
+    Object.entries(CONC_COLORS).forEach(([k, c]) => {
+      html += `<div class="legend-row"><span class="legend-color" style="background:${c}"></span>${k}</div>`;
+    });
+  }
+
+  const heatOn = document.querySelector('input[data-layer="heatmap"]')?.checked;
+  if (heatOn) {
+    const metricLabel = {
+      density: "Densité des points",
+      tarif: "Intensité tarifaire (FCFA/t)",
+      ventes: "Volume des ventes (tonnes)",
+    }[document.getElementById("heatmap-metric").value];
+    html += `<div class="legend-group-title">Carte de chaleur — ${metricLabel}</div>
+      <div class="legend-gradient-bar"></div>
+      <div class="legend-gradient-labels"><span>Faible</span><span>Moyenne</span><span>Forte</span></div>`;
+  }
+
+  const concOn = document.querySelector('input[data-layer="concentration"]').checked;
+  if (concOn && mode !== "concentration") {
+    html += `<div class="legend-group-title">Polygones Concentration 20 km</div>`;
+    Object.entries(CONC_COLORS).forEach(([k, c]) => {
+      html += `<div class="legend-row"><span class="legend-color" style="background:${c}"></span>${k}</div>`;
+    });
+  }
+
+  const routesOn = document.querySelector('input[data-layer="routes"]').checked;
+  if (routesOn) {
+    html += `<div class="legend-group-title">Réseau routier DTGC</div>
+      <div class="legend-row"><span class="legend-color" style="background:#f43f5e"></span>Autoroute</div>
+      <div class="legend-row"><span class="legend-color" style="background:#f59e0b"></span>Route Nationale</div>
+      <div class="legend-row"><span class="legend-color" style="background:#38bdf8"></span>Route Régionale</div>
+      <div class="legend-row"><span class="legend-color" style="background:#fb923c"></span>Départementale (pointillé = non bitumé)</div>`;
+  }
+
+  box.innerHTML = html;
+}
+
+// ---------------- SIMULATEUR DE TARIF ----------------
+async function runSimulation(target, flyIfPoint = true) {
+  const tonnage = Math.max(0.5, Number(document.getElementById("sim-tonnage").value) || 1);
+  STATE.simLastTarget = target;
+
+  // Ouvrir le panneau droit s'il était replié
+  document.getElementById("panel-right").classList.remove("collapsed");
+  document.getElementById("btn-reopen-right").classList.add("hidden");
+
+  try {
+    const res = await apiJson("/api/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...target, tonnage }),
+    });
+    STATE.simLastResult = res;
+    renderSimulationResult(res);
+    drawSimulationOverlay(res, flyIfPoint && target.point_id != null);
+  } catch (err) {
+    toast(`Simulation impossible : ${err.message}`, true);
+  }
+}
+
+function drawSimulationOverlay(res, shouldPan = false) {
+  STATE.simOverlayGroup.clearLayers();
+  const evsLatLng = [res.site_evs.lat, res.site_evs.lon];
+  const destLatLng = [res.lat, res.lon];
+
+  // Ligne directe Site EVS -> Destination
+  L.polyline([evsLatLng, destLatLng], {
+    pane: "simPane",
+    color: "#38bdf8",
+    weight: 2.5,
+    dashArray: "7 6",
+    opacity: 0.9,
+  }).addTo(STATE.simOverlayGroup);
+
+  // Connecteur vers route la plus proche si disponible
+  if (res.nearest_route_point) {
+    L.polyline([destLatLng, [res.nearest_route_point[1], res.nearest_route_point[0]]], {
+      pane: "simPane",
+      color: "#f59e0b",
+      weight: 2,
+      dashArray: "3 4",
+      opacity: 0.85,
+    }).addTo(STATE.simOverlayGroup);
+  }
+
+  // Marqueur cible
+  L.circleMarker(destLatLng, {
+    pane: "simPane",
+    radius: 8,
+    color: "#ffffff",
+    weight: 2.5,
+    fillColor: "#f59e0b",
+    fillOpacity: 1,
+  })
+    .bindTooltip(`${res.matched_point ? res.matched_point.LOCALITE : "Point simulé"} • ${res.dist_evs_km} km`, {
+      permanent: false,
+    })
+    .addTo(STATE.simOverlayGroup);
+
+  if (shouldPan) {
+    STATE.map.panTo(destLatLng, { animate: true });
+  }
+}
+
+function renderSimulationResult(r) {
+  const box = document.getElementById("sim-result");
+  const totalStr =
+    r.cout_total_min === r.cout_total_max
+      ? fmtFCFA(r.cout_total_min)
+      : `${Math.round(r.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(r.cout_total_max)}`;
+
+  const nearbyHtml = (r.nearest_delivery_points || [])
+    .map(
+      (np) => `
+      <div class="nearby-item" onclick="selectSimPoint(${np.id})">
+        <div>
+          <strong>${escapeHtml(np.localite)}</strong>
+          <div class="muted small-text">${escapeHtml(np.region)} • ${escapeHtml(np.tarif_label)}</div>
+        </div>
+        <span class="mono small-text">${np.distance_km} km</span>
+      </div>`
+    )
+    .join("");
+
+  const routeInfo = r.nearest_route
+    ? `${escapeHtml(r.nearest_route.Nom || "Tronçon")} (${escapeHtml(r.nearest_route.CLASS_DTGC)}, ${escapeHtml(r.nearest_route.REVET)}) à <strong>${r.nearest_route_km} km</strong>`
+    : "Aucune route détectée à proximité";
+
+  const createBtn = !r.matched_point
+    ? `<button class="btn btn-ghost btn-sm" id="btn-sim-to-point">+ Enregistrer comme point de livraison</button>`
+    : "";
+
+  const saleBtn = `<button class="btn btn-primary btn-sm" id="btn-sim-to-vente">🛒 Enregistrer en Vente / Devis</button>`;
+
+  box.innerHTML = `
+    <div class="sim-hero">
+      <div class="sim-hero-label">Coût total estimé (${r.tonnage} t)</div>
+      <div class="sim-hero-price">${totalStr}</div>
+      <div class="sim-hero-sub">
+        Tarif unitaire : <strong>${escapeHtml(r.tarif_unitaire_label)} / t</strong><br/>
+        Base : ${escapeHtml(r.source_tarif)}
+      </div>
+    </div>
+
+    <div class="sim-grid">
+      <div class="sim-stat">
+        <div class="sim-stat-k">Zone tarifaire</div>
+        <div class="sim-stat-v">${escapeHtml(r.zone_tarifaire)}</div>
+      </div>
+      <div class="sim-stat">
+        <div class="sim-stat-k">Distance Site EVS</div>
+        <div class="sim-stat-v mono">${r.dist_evs_km} km <span class="muted small-text">(~${r.est_road_km} route)</span></div>
+      </div>
+      <div class="sim-stat">
+        <div class="sim-stat-k">Région</div>
+        <div class="sim-stat-v">${escapeHtml(r.region)}</div>
+      </div>
+      <div class="sim-stat">
+        <div class="sim-stat-k">Département</div>
+        <div class="sim-stat-v">${escapeHtml(r.departement)}</div>
+      </div>
+    </div>
+
+    <div class="sim-box">
+      <div class="sim-box-title">Contexte spatial &amp; accès routier</div>
+      <div class="small-text"><strong>Concentration (20 km) :</strong> ${escapeHtml(r.concentration)}</div>
+      <div class="small-text"><strong>Route la plus proche :</strong> ${routeInfo}</div>
+      <div class="small-text mono muted">WGS84: ${r.lat}, ${r.lon} | UTM: ${r.utm_x}, ${r.utm_y}</div>
+    </div>
+
+    <div class="sim-box">
+      <div class="sim-box-title">Points référencés les plus proches</div>
+      ${nearbyHtml}
+    </div>
+
+    ${saleBtn}
+    ${createBtn}
+  `;
+
+  document.getElementById("btn-sim-to-vente").addEventListener("click", () => openVenteModal(r));
+
+  const saveBtn = document.getElementById("btn-sim-to-point");
+  if (saveBtn) {
+    saveBtn.addEventListener("click", () => {
+      openPointModal(null, {
+        lon: r.lon,
+        lat: r.lat,
+        REGION: r.region !== "Hors limite" ? r.region : "",
+        DEPARTEMEN: r.departement !== "Hors limite" ? r.departement : "",
+        Distance: r.zone_tarifaire,
+        Tarif_T: r.tarif_unitaire_min === r.tarif_unitaire_max ? `${r.tarif_unitaire_min}f` : `${r.tarif_unitaire_min} à ${r.tarif_unitaire_max}f`,
+      });
+    });
+  }
+}
+
+window.selectSimPoint = function (pointId) {
+  document.getElementById("sim-point-select").value = String(pointId);
+  runSimulation({ point_id: pointId });
+};
+
+// ---------------- TABLEAU DE BORD ANALYTIQUE ----------------
+async function refreshAnalytics(showToast = false) {
+  try {
+    const data = await apiJson("/api/analytics");
+    STATE.analytics = data;
+    renderKPIs(data.kpis);
+    renderCharts(data);
+    if (showToast) toast("Indicateurs mis à jour.");
+  } catch (err) {
+    toast(`Erreur analytique : ${err.message}`, true);
+  }
+}
+
+function renderKPIs(k) {
+  const grid = document.getElementById("kpi-grid");
+  grid.innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-title">Points de livraison</div>
+      <div class="kpi-value">${k.total_points}</div>
+      <div class="kpi-sub">${k.urbain_count} urbains • ${k.rural_count} ruraux</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Couverture territoriale</div>
+      <div class="kpi-value">${k.regions_covered} / ${k.total_regions} régions</div>
+      <div class="kpi-sub">${k.depts_covered} / ${k.total_depts} départements couverts</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Tarif moyen / Tonne</div>
+      <div class="kpi-value">${k.avg_tarif.toLocaleString("fr-FR")} F</div>
+      <div class="kpi-sub">Min ${k.min_tarif.toLocaleString("fr-FR")} F • Max ${k.max_tarif.toLocaleString("fr-FR")} F</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Distance moyenne Site EVS</div>
+      <div class="kpi-value">${k.avg_dist_km} km</div>
+      <div class="kpi-sub">Éloignement maximal : ${k.max_dist_km} km</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Réseau routier DTGC</div>
+      <div class="kpi-value">${k.total_road_km.toLocaleString("fr-FR")} km</div>
+      <div class="kpi-sub">${k.paved_pct}% bitumé • ${k.zones_count} zones tarifaires</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Ventes enregistrées</div>
+      <div class="kpi-value">${k.ventes_count || 0}</div>
+      <div class="kpi-sub">${k.ventes_tonnage || 0} t • ${(k.ventes_ca_estime || 0).toLocaleString("fr-FR")} F</div>
+    </div>
+  `;
+}
+
+function makeOrReplaceChart(key, canvasId, config) {
+  if (STATE.charts[key]) {
+    STATE.charts[key].destroy();
+  }
+  const ctx = document.getElementById(canvasId);
+  STATE.charts[key] = new Chart(ctx, config);
+}
+
+function renderCharts(data) {
+  Chart.defaults.color = "#94a3b8";
+  Chart.defaults.borderColor = "rgba(148, 163, 184, 0.12)";
+
+  // 1. Régions : Nombre de points + Tarif moyen
+  makeOrReplaceChart("regions", "chart-regions", {
+    type: "bar",
+    data: {
+      labels: data.regions.map((r) => r.region),
+      datasets: [
+        {
+          label: "Nombre de points",
+          data: data.regions.map((r) => r.count),
+          backgroundColor: "rgba(16, 185, 129, 0.72)",
+          borderRadius: 6,
+          yAxisID: "y",
+        },
+        {
+          label: "Tarif moyen (FCFA/t)",
+          data: data.regions.map((r) => r.avg_tarif),
+          type: "line",
+          borderColor: "#38bdf8",
+          backgroundColor: "#38bdf8",
+          tension: 0.3,
+          yAxisID: "y1",
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, title: { display: true, text: "Points" } },
+        y1: {
+          beginAtZero: true,
+          position: "right",
+          grid: { drawOnChartArea: false },
+          title: { display: true, text: "FCFA / tonne" },
+        },
+      },
+    },
+  });
+
+  // 2. Zones / tranches
+  makeOrReplaceChart("zones", "chart-zones", {
+    type: "bar",
+    data: {
+      labels: data.zones.map((z) => z.zone),
+      datasets: [
+        {
+          label: "Points de livraison",
+          data: data.zones.map((z) => z.count),
+          backgroundColor: "#f59e0b",
+          borderRadius: 6,
+        },
+      ],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+    },
+  });
+
+  // 3. Concentration spatiale
+  makeOrReplaceChart("concentration", "chart-concentration", {
+    type: "doughnut",
+    data: {
+      labels: data.concentration.map((c) => c.degre),
+      datasets: [
+        {
+          data: data.concentration.map((c) => c.count),
+          backgroundColor: data.concentration.map((c) => CONC_COLORS[c.degre] || "#64748b"),
+          borderWidth: 0,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "right" } },
+    },
+  });
+
+  // 4. Routes Bitumé vs Non bitumé
+  makeOrReplaceChart("routes", "chart-routes", {
+    type: "bar",
+    data: {
+      labels: data.routes.map((r) => r.classe),
+      datasets: [
+        {
+          label: "Bitumé (km)",
+          data: data.routes.map((r) => r.bitume),
+          backgroundColor: "#10b981",
+          borderRadius: 4,
+        },
+        {
+          label: "Non bitumé (km)",
+          data: data.routes.map((r) => r.non_bitume),
+          backgroundColor: "#fb923c",
+          borderRadius: 4,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { x: { stacked: true }, y: { stacked: true } },
+    },
+  });
+
+  // 5. Milieu Urbain vs Rural
+  makeOrReplaceChart("milieu", "chart-milieu", {
+    type: "doughnut",
+    data: {
+      labels: data.milieu.map((m) => m.label),
+      datasets: [
+        {
+          data: data.milieu.map((m) => m.count),
+          backgroundColor: ["#10b981", "#38bdf8"],
+          borderWidth: 0,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "right" } },
+    },
+  });
+}
+
+// ---------------- TABLEAU & CRUD DES POINTS ----------------
+function renderPointsTable() {
+  const q = document.getElementById("tbl-search").value.trim().toLowerCase();
+  const reg = document.getElementById("tbl-region").value;
+  const mil = document.getElementById("tbl-milieu").value;
+  const zone = document.getElementById("tbl-zone").value;
+
+  const rows = STATE.pointsRaw.filter((p) => {
+    if (reg && p.REGION !== reg) return false;
+    if (mil && p.MILIEU !== mil) return false;
+    if (zone && p.Distance !== zone) return false;
+    if (q) {
+      const hay = `${p.LOCALITE} ${p.COMMUNE} ${p.DEPARTEMEN} ${p.REGION}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById("tbl-count").textContent = `${rows.length} résultat(s)`;
+  const tbody = document.getElementById("points-tbody");
+
+  tbody.innerHTML = rows
+    .map(
+      (p) => `
+      <tr>
+        <td class="mono muted">${p.id}</td>
+        <td><strong>${escapeHtml(p.LOCALITE)}</strong></td>
+        <td>${escapeHtml(p.COMMUNE)}</td>
+        <td>${escapeHtml(p.DEPARTEMEN)}</td>
+        <td>${escapeHtml(p.REGION)}</td>
+        <td><span class="tag ${p.MILIEU === "URBAIN" ? "tag-urbain" : "tag-rural"}">${escapeHtml(p.MILIEU)}</span></td>
+        <td>${escapeHtml(p.Distance)}</td>
+        <td><span class="tag tag-tarif">${escapeHtml(p.tarif_label)}</span></td>
+        <td class="mono">${p.dist_evs_km} km</td>
+        <td>${escapeHtml(p.concentration)}</td>
+        <td>
+          <div class="action-links">
+            <button class="tbl-btn" onclick="focusPointOnMap(${p.id})">Carte</button>
+            <button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
+            <button class="tbl-btn danger" onclick="deletePoint(${p.id})">Suppr.</button>
+          </div>
+        </td>
+      </tr>`
+    )
+    .join("");
+}
+
+window.focusPointOnMap = function (pointId) {
+  const pt = STATE.pointsRaw.find((p) => p.id === pointId);
+  if (!pt) return;
+  switchToMapTab();
+  STATE.map.flyTo([pt.lat, pt.lon], 11, { duration: 0.7 });
+  document.getElementById("sim-point-select").value = String(pt.id);
+  runSimulation({ point_id: pt.id }, false);
+};
+
+window.openPointModal = function (pointId = null, prefill = null) {
+  const modal = document.getElementById("point-modal");
+  const title = document.getElementById("modal-title");
+  document.getElementById("point-form").reset();
+
+  if (pointId) {
+    const p = STATE.pointsRaw.find((item) => item.id === pointId);
+    if (!p) return;
+    title.textContent = `Modifier le point #${p.id} — ${p.LOCALITE}`;
+    document.getElementById("f-id").value = p.id;
+    document.getElementById("f-localite").value = p.LOCALITE || "";
+    document.getElementById("f-commune").value = p.COMMUNE || "";
+    document.getElementById("f-lon").value = p.lon;
+    document.getElementById("f-lat").value = p.lat;
+    document.getElementById("f-region").value = p.REGION || "";
+    document.getElementById("f-dept").value = p.DEPARTEMEN || "";
+    document.getElementById("f-milieu").value = p.MILIEU || "RURAL";
+    document.getElementById("f-distance").value = p.Distance || "";
+    document.getElementById("f-tarif").value = p.Tarif_T || "";
+  } else {
+    title.textContent = "Nouveau point de livraison";
+    document.getElementById("f-id").value = "";
+    if (prefill) {
+      document.getElementById("f-lon").value = prefill.lon ?? "";
+      document.getElementById("f-lat").value = prefill.lat ?? "";
+      document.getElementById("f-region").value = prefill.REGION ?? "";
+      document.getElementById("f-dept").value = prefill.DEPARTEMEN ?? "";
+      document.getElementById("f-distance").value = prefill.Distance ?? "";
+      document.getElementById("f-tarif").value = prefill.Tarif_T ?? "";
+    }
+  }
+  modal.classList.remove("hidden");
+};
+
+function closePointModal() {
+  document.getElementById("point-modal").classList.add("hidden");
+}
+
+async function handleSavePoint(e) {
+  e.preventDefault();
+  const id = document.getElementById("f-id").value;
+  const payload = {
+    LOCALITE: document.getElementById("f-localite").value.trim(),
+    COMMUNE: document.getElementById("f-commune").value.trim(),
+    lon: Number(document.getElementById("f-lon").value),
+    lat: Number(document.getElementById("f-lat").value),
+    REGION: document.getElementById("f-region").value.trim(),
+    DEPARTEMEN: document.getElementById("f-dept").value.trim(),
+    MILIEU: document.getElementById("f-milieu").value,
+    Distance: document.getElementById("f-distance").value.trim(),
+    Tarif_T: document.getElementById("f-tarif").value.trim(),
+  };
+
+  try {
+    if (id) {
+      await apiJson(`/api/points/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      toast(`Point #${id} mis à jour.`);
+    } else {
+      const created = await apiJson("/api/points", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      toast(`Point "${created.LOCALITE}" ajouté (${created.REGION} • ${created.tarif_label}).`);
+    }
+    closePointModal();
+    await loadPointsAndRender();
+    refreshAnalytics();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+window.deletePoint = async function (pointId) {
+  const pt = STATE.pointsRaw.find((p) => p.id === pointId);
+  if (!confirm(`Supprimer le point "${pt ? pt.LOCALITE : pointId}" ?`)) return;
+  try {
+    await apiJson(`/api/points/${pointId}`, { method: "DELETE" });
+    toast("Point supprimé.");
+    await loadPointsAndRender();
+    refreshAnalytics();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+// ---------------- VENTES & COMMANDES (POSTGRESQL) ----------------
+async function loadVentes() {
+  try {
+    STATE.ventes = await apiJson("/api/ventes");
+    document.getElementById("nav-ventes-count").textContent = STATE.ventes.length;
+    renderVentesView();
+    if (document.getElementById("heatmap-metric")?.value === "ventes") {
+      renderHeatmapLayer();
+    }
+  } catch (err) {
+    toast(`Erreur chargement ventes : ${err.message}`, true);
+  }
+}
+
+function renderVentesView() {
+  const active = STATE.ventes.filter((v) => v.statut !== "Annulée");
+  const totalTonnage = active.reduce((acc, v) => acc + Number(v.tonnage || 0), 0);
+  const caMid = active.reduce(
+    (acc, v) => acc + (Number(v.cout_total_min || 0) + Number(v.cout_total_max || 0)) / 2,
+    0
+  );
+
+  document.getElementById("ventes-kpi-grid").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-title">Total commandes / devis</div>
+      <div class="kpi-value">${STATE.ventes.length}</div>
+      <div class="kpi-sub">${active.length} active(s)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Tonnage cumulé</div>
+      <div class="kpi-value">${totalTonnage.toFixed(1)} t</div>
+      <div class="kpi-sub">Hors commandes annulées</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-title">Chiffre d'affaires transport estimé</div>
+      <div class="kpi-value">${Math.round(caMid).toLocaleString("fr-FR")} F</div>
+      <div class="kpi-sub">Stocké dans PostgreSQL (vente)</div>
+    </div>
+  `;
+
+  const tbody = document.getElementById("ventes-tbody");
+  if (!STATE.ventes.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">Aucune vente enregistrée pour le moment. Utilisez le Simulateur de Tarif sur la carte pour créer une vente ou un devis.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = STATE.ventes
+    .map((v) => {
+      const montant =
+        v.cout_total_min === v.cout_total_max
+          ? fmtFCFA(v.cout_total_min)
+          : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
+      return `
+        <tr>
+          <td class="mono muted">${v.id}</td>
+          <td class="mono small-text">${escapeHtml(v.date_creation)}</td>
+          <td><strong>${escapeHtml(v.client_nom)}</strong></td>
+          <td>${escapeHtml(v.produit)}</td>
+          <td class="mono">${v.tonnage} t</td>
+          <td>${escapeHtml(v.localite)}</td>
+          <td>${escapeHtml(v.region)} <span class="muted small-text">(${escapeHtml(v.zone_tarifaire)})</span></td>
+          <td class="mono">${v.dist_evs_km} km</td>
+          <td><span class="tag tag-tarif">${montant}</span></td>
+          <td>
+            <select class="select small-select" onchange="updateVenteStatut(${v.id}, this.value)">
+              ${["Devis", "Confirmée", "Livrée", "Annulée"]
+                .map((s) => `<option value="${s}" ${v.statut === s ? "selected" : ""}>${s}</option>`)
+                .join("")}
+            </select>
+          </td>
+          <td>
+            <div class="action-links">
+              <button class="tbl-btn" onclick="focusVenteOnMap(${v.lat}, ${v.lon})">Carte</button>
+              <button class="tbl-btn danger" onclick="deleteVente(${v.id})">Suppr.</button>
+            </div>
+          </td>
+        </tr>`;
+    })
+    .join("");
+}
+
+function openVenteModal(sim) {
+  STATE.simLastResult = sim;
+  document.getElementById("vente-form").reset();
+  document.getElementById("v-produit").value = "Transport marchandise";
+  document.getElementById("v-localite").value = sim.matched_point
+    ? sim.matched_point.LOCALITE
+    : `${sim.departement} (${sim.region})`;
+
+  const totalStr =
+    sim.cout_total_min === sim.cout_total_max
+      ? fmtFCFA(sim.cout_total_min)
+      : `${Math.round(sim.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(sim.cout_total_max)}`;
+
+  document.getElementById("vente-sim-summary").innerHTML = `
+    <div class="small-text"><strong>Destination :</strong> ${escapeHtml(sim.region)} / ${escapeHtml(sim.departement)} • Zone ${escapeHtml(sim.zone_tarifaire)}</div>
+    <div class="small-text"><strong>Tonnage :</strong> ${sim.tonnage} t • <strong>Distance EVS :</strong> ${sim.dist_evs_km} km</div>
+    <div class="small-text"><strong>Montant estimé :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
+  `;
+  document.getElementById("vente-modal").classList.remove("hidden");
+}
+
+function closeVenteModal() {
+  document.getElementById("vente-modal").classList.add("hidden");
+}
+
+async function handleSaveVente(e) {
+  e.preventDefault();
+  const sim = STATE.simLastResult;
+  if (!sim) return;
+
+  const payload = {
+    client_nom: document.getElementById("v-client").value.trim(),
+    produit: document.getElementById("v-produit").value.trim(),
+    statut: document.getElementById("v-statut").value,
+    localite: document.getElementById("v-localite").value.trim(),
+    notes: document.getElementById("v-notes").value.trim(),
+    tonnage: sim.tonnage,
+    lon: sim.lon,
+    lat: sim.lat,
+    point_id: sim.matched_point ? sim.matched_point.id : null,
+  };
+
+  try {
+    const created = await apiJson("/api/ventes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    closeVenteModal();
+    toast(`Vente #${created.id} enregistrée dans PostgreSQL (${created.client_nom}).`);
+    await loadVentes();
+    refreshAnalytics();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+window.updateVenteStatut = async function (venteId, statut) {
+  try {
+    await apiJson(`/api/ventes/${venteId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ statut }),
+    });
+    toast(`Statut vente #${venteId} -> ${statut}`);
+    await loadVentes();
+    refreshAnalytics();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.deleteVente = async function (venteId) {
+  if (!confirm(`Supprimer la vente #${venteId} ?`)) return;
+  try {
+    await apiJson(`/api/ventes/${venteId}`, { method: "DELETE" });
+    toast(`Vente #${venteId} supprimée.`);
+    await loadVentes();
+    refreshAnalytics();
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.focusVenteOnMap = function (lat, lon) {
+  switchToMapTab();
+  STATE.map.flyTo([lat, lon], 11, { duration: 0.7 });
+  runSimulation({ lat, lon }, false);
+};

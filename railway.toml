@@ -1,0 +1,9 @@
+[build]
+builder = "RAILPACK"
+
+[deploy]
+startCommand = "gunicorn --chdir plateforme app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120"
+healthcheckPath = "/api/meta"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

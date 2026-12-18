@@ -1,0 +1,21 @@
+{
+"type": "FeatureCollection",
+"name": "Chef_lieux_region",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:EPSG::32628" } },
+"features": [
+{"type":"Feature","properties":{"REG":"Dakar","COD_REG":"01","ORIG_FID":0},"geometry":{"type":"Point","coordinates":[236481.380674499232555,1626123.443485673749819]}},
+{"type":"Feature","properties":{"REG":"Diourbel","COD_REG":"03","ORIG_FID":1},"geometry":{"type":"Point","coordinates":[367477.800594084721524,1620179.10859125549905]}},
+{"type":"Feature","properties":{"REG":"Fatick","COD_REG":"09","ORIG_FID":2},"geometry":{"type":"Point","coordinates":[348238.753009345498867,1586126.282613922841847]}},
+{"type":"Feature","properties":{"REG":"Kaffrine","COD_REG":"12","ORIG_FID":3},"geometry":{"type":"Point","coordinates":[479989.153094701119699,1571743.379624399356544]}},
+{"type":"Feature","properties":{"REG":"Kaolack","COD_REG":"06","ORIG_FID":4},"geometry":{"type":"Point","coordinates":[384733.088272959983442,1563302.737459057476372]}},
+{"type":"Feature","properties":{"REG":"Kédougou","COD_REG":"13","ORIG_FID":5},"geometry":{"type":"Point","coordinates":[804604.10197241557762,1389708.873405469348654]}},
+{"type":"Feature","properties":{"REG":"Kolda","COD_REG":"10","ORIG_FID":6},"geometry":{"type":"Point","coordinates":[505487.18690869177226,1425484.081205816473812]}},
+{"type":"Feature","properties":{"REG":"Louga","COD_REG":"08","ORIG_FID":7},"geometry":{"type":"Point","coordinates":[368258.019925402477384,1728175.039031324908137]}},
+{"type":"Feature","properties":{"REG":"Matam","COD_REG":"11","ORIG_FID":8},"geometry":{"type":"Point","coordinates":[686370.646537463995628,1731842.180361671606079]}},
+{"type":"Feature","properties":{"REG":"Saint-Louis","COD_REG":"04","ORIG_FID":9},"geometry":{"type":"Point","coordinates":[343555.067948518437333,1771800.683872701134533]}},
+{"type":"Feature","properties":{"REG":"Sédhiou","COD_REG":"14","ORIG_FID":10},"geometry":{"type":"Point","coordinates":[438670.645185949630104,1405548.823143591871485]}},
+{"type":"Feature","properties":{"REG":"Tambacounda","COD_REG":"05","ORIG_FID":11},"geometry":{"type":"Point","coordinates":[642905.740720442030579,1521908.944394894409925]}},
+{"type":"Feature","properties":{"REG":"Thiés","COD_REG":"07","ORIG_FID":12},"geometry":{"type":"Point","coordinates":[292582.083700930525083,1636168.923756792908534]}},
+{"type":"Feature","properties":{"REG":"Ziguinchor","COD_REG":"02","ORIG_FID":13},"geometry":{"type":"Point","coordinates":[362652.601385570422281,1389625.387482475489378]}}
+]
+}

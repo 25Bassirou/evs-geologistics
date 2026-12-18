@@ -1,0 +1,12 @@
+# Caches et données locales générées
+plateforme/cache/
+plateforme/app_data/
+plateforme/__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.env
+.venv/
+venv/
+.DS_Store
+Thumbs.db

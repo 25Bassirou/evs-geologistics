@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EVS GeoLogistics — Plateforme WebSIG &amp; Tarification Sénégal</title>
+
+  <!-- Polices -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet & Chart.js -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="{{ url_for('static', filename='js/leaflet-heat.js') }}"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <!-- Barre supérieure -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <circle cx="12" cy="11" r="3"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">EVS GeoLogistics</div>
+        <div class="brand-sub">WebSIG &amp; Ventes • PostgreSQL / PostGIS (<span class="mono">vente</span>)</div>
+      </div>
+    </div>
+
+    <nav class="topbar-nav" aria-label="Navigation principale">
+      <button class="nav-tab active" data-view="map">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+        <span>Carte WebSIG &amp; Simulateur</span>
+      </button>
+      <button class="nav-tab" data-view="dashboard">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Tableau de Bord</span>
+      </button>
+      <button class="nav-tab" data-view="table">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        <span>Points de Livraison</span>
+        <span class="badge-count" id="nav-points-count">98</span>
+      </button>
+      <button class="nav-tab" data-view="ventes">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+        <span>Ventes &amp; Commandes</span>
+        <span class="badge-count" id="nav-ventes-count">0</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button class="btn btn-ghost btn-sm" id="btn-focus-evs" title="Centrer la carte sur le Site EVS">
+        <span class="dot-evs"></span> Site EVS
+      </button>
+      <button class="btn btn-ghost btn-sm" id="btn-fit-senegal" title="Vue d'ensemble du Sénégal">
+        Vue Sénégal
+      </button>
+      <button class="btn btn-primary btn-sm" id="btn-quick-add">
+        + Nouveau point
+      </button>
+    </div>
+  </header>
+
+  <!-- VUE 1 : CARTE WEBSIG & SIMULATEUR -->
+  <main class="view active" id="view-map">
+    <div class="map-workspace">
+      <!-- Panneau gauche : Filtres & Couches -->
+      <aside class="panel-left" id="panel-left">
+        <div class="panel-header">
+          <h2>Couches &amp; Filtres SIG</h2>
+          <button class="icon-btn" id="btn-toggle-left" title="Réduire le panneau">«</button>
+        </div>
+
+        <div class="panel-scroll">
+          <!-- Presets thématiques -->
+          <div class="section-block">
+            <div class="section-label">Vues thématiques rapides</div>
+            <div class="preset-pills">
+              <button class="pill active" data-preset="tarif">Tarification</button>
+              <button class="pill" data-preset="heatmap">Carte de chaleur</button>
+              <button class="pill" data-preset="concentration">Concentration 20 km</button>
+              <button class="pill" data-preset="routes">Réseau routier</button>
+              <button class="pill" data-preset="admin">Limites admin</button>
+            </div>
+          </div>
+
+          <!-- Recherche & Filtres des points -->
+          <div class="section-block">
+            <div class="section-label">Filtrer les points de livraison</div>
+            <input type="text" id="map-search" class="input" placeholder="Rechercher localité, commune, région..." />
+            <div class="filter-grid">
+              <select id="map-filter-region" class="select">
+                <option value="">Toutes régions</option>
+              </select>
+              <select id="map-filter-milieu" class="select">
+                <option value="">Tous milieux</option>
+                <option value="URBAIN">Urbain</option>
+                <option value="RURAL">Rural</option>
+              </select>
+            </div>
+            <div class="filter-row">
+              <label class="small-label" for="map-color-mode">Symbologie points :</label>
+              <select id="map-color-mode" class="select">
+                <option value="tarif">Par Tarif / Tonne</option>
+                <option value="milieu">Par Milieu (Urbain/Rural)</option>
+                <option value="concentration">Par Concentration 20 km</option>
+              </select>
+            </div>
+            <div class="filter-status" id="map-filter-status">98 / 98 points affichés</div>
+          </div>
+
+          <!-- Contrôle des couches -->
+          <div class="section-block">
+            <div class="section-label">Couches géographiques (EPSG:32628)</div>
+            <div class="layer-list" id="layer-controls">
+              <label class="layer-item">
+                <input type="checkbox" data-layer="site_evs" checked />
+                <span class="swatch swatch-evs"></span>
+                <span class="layer-name">Site EVS (Hub central)</span>
+                <span class="layer-count">1</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="points" checked />
+                <span class="swatch swatch-points"></span>
+                <span class="layer-name">Points de livraison</span>
+                <span class="layer-count" id="lc-points">98</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="heatmap" />
+                <span class="swatch swatch-heat"></span>
+                <span class="layer-name">Carte de chaleur (Heatmap)</span>
+                <span class="layer-count" id="lc-heat">98</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="zones_tarifaires" checked />
+                <span class="swatch swatch-zones"></span>
+                <span class="layer-name">Zones tarifaires</span>
+                <span class="layer-count">11</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="concentration" />
+                <span class="swatch swatch-conc"></span>
+                <span class="layer-name">Concentration spatiale 20 km</span>
+                <span class="layer-count">5</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="routes" />
+                <span class="swatch swatch-routes"></span>
+                <span class="layer-name">Réseau routier (DTGC)</span>
+                <span class="layer-count">294</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="limites_regionales" checked />
+                <span class="swatch swatch-reg"></span>
+                <span class="layer-name">Limites régionales</span>
+                <span class="layer-count">14</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="limites_departementales" />
+                <span class="swatch swatch-dept"></span>
+                <span class="layer-name">Limites départementales</span>
+                <span class="layer-count">46</span>
+              </label>
+              <label class="layer-item">
+                <input type="checkbox" data-layer="chefs_lieux" />
+                <span class="swatch swatch-chef"></span>
+                <span class="layer-name">Chefs-lieux de région</span>
+                <span class="layer-count">14</span>
+              </label>
+            </div>
+
+            <div class="opacity-control">
+              <label class="small-label" for="polygon-opacity">Opacité polygones : <span id="opacity-val">35%</span></label>
+              <input type="range" id="polygon-opacity" min="5" max="85" value="35" />
+            </div>
+
+            <div class="heatmap-options hidden" id="heatmap-options">
+              <div class="filter-row">
+                <label class="small-label" for="heatmap-metric">Variable carte de chaleur :</label>
+                <select id="heatmap-metric" class="select">
+                  <option value="density">Densité des points de livraison</option>
+                  <option value="tarif">Intensité tarifaire (FCFA / tonne)</option>
+                  <option value="ventes">Volume des ventes (tonnes)</option>
+                </select>
+              </div>
+              <div class="opacity-control">
+                <label class="small-label" for="heatmap-radius">Rayon d'influence : <span id="heat-radius-val">28 px</span></label>
+                <input type="range" id="heatmap-radius" min="15" max="55" value="28" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Fond de carte -->
+          <div class="section-block">
+            <div class="section-label">Fond cartographique</div>
+            <select id="basemap-select" class="select">
+              <option value="positron">Clair (CartoDB Positron)</option>
+              <option value="osm">OpenStreetMap Standard</option>
+              <option value="dark">Sombre (CartoDB Dark)</option>
+              <option value="satellite">Imagerie Satellite (Esri)</option>
+            </select>
+          </div>
+
+          <!-- Légende dynamique -->
+          <div class="section-block">
+            <div class="section-label">Légende active</div>
+            <div id="dynamic-legend" class="legend-box"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Bouton réouverture panneau gauche -->
+      <button class="reopen-btn reopen-left hidden" id="btn-reopen-left" title="Ouvrir les couches">» Couches</button>
+
+      <!-- Zone carte centrale -->
+      <section class="map-stage">
+        <div id="map"></div>
+
+        <!-- Bandeau mode interactif -->
+        <div class="map-mode-banner" id="map-mode-banner">
+          <span class="pulse-dot"></span>
+          <span id="map-mode-text">Cliquez n'importe où sur la carte pour simuler un tarif de livraison depuis le Site EVS</span>
+        </div>
+
+        <!-- Coordonnées curseur -->
+        <div class="coords-bar" id="coords-bar">
+          Lat: 14.7917° | Lon: -16.7339°
+        </div>
+      </section>
+
+      <!-- Panneau droit : Simulateur de Tarif -->
+      <aside class="panel-right" id="panel-right">
+        <div class="panel-header">
+          <h2>Simulateur de Tarif</h2>
+          <button class="icon-btn" id="btn-toggle-right" title="Réduire le simulateur">»</button>
+        </div>
+
+        <div class="panel-scroll">
+          <div class="section-block">
+            <div class="section-label">Destination de livraison</div>
+            <select id="sim-point-select" class="select">
+              <option value="">-- Ou choisir un point référencé --</option>
+            </select>
+            <div class="sim-hint">Astuce : cliquez directement sur la carte ou sur un marqueur pour recalculer instantanément.</div>
+          </div>
+
+          <div class="section-block">
+            <label class="section-label" for="sim-tonnage">Tonnage à livrer (tonnes)</label>
+            <div class="tonnage-row">
+              <input type="number" id="sim-tonnage" class="input mono" min="0.5" step="0.5" value="10" />
+              <div class="tonnage-presets">
+                <button class="mini-pill" data-ton="1">1t</button>
+                <button class="mini-pill active" data-ton="10">10t</button>
+                <button class="mini-pill" data-ton="20">20t</button>
+                <button class="mini-pill" data-ton="30">30t</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Résultat de simulation -->
+          <div id="sim-result" class="sim-result-card">
+            <div class="sim-empty">
+              Sélectionnez une localité ou cliquez sur la carte du Sénégal pour obtenir un devis logistique et l'analyse territoriale complète.
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <button class="reopen-btn reopen-right hidden" id="btn-reopen-right" title="Ouvrir le simulateur">Simulateur «</button>
+    </div>
+  </main>
+
+  <!-- VUE 2 : TABLEAU DE BORD ANALYTIQUE -->
+  <main class="view" id="view-dashboard">
+    <div class="container">
+      <div class="page-head">
+        <div>
+          <h1>Tableau de Bord Analytique &amp; Décisionnel</h1>
+          <p class="muted">Synthèse des 98+ points de livraison, zones tarifaires, concentration spatiale (20 km) et réseau routier autour du Site EVS.</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btn-refresh-analytics">Actualiser les indicateurs</button>
+      </div>
+
+      <!-- KPIs -->
+      <section class="kpi-grid" id="kpi-grid"></section>
+
+      <!-- Graphiques -->
+      <section class="charts-grid">
+        <div class="card card-wide">
+          <div class="card-head">
+            <h3>Points de livraison &amp; Tarif moyen par Région</h3>
+            <span class="card-tag">13 régions couvertes / 14</span>
+          </div>
+          <div class="chart-wrap chart-tall">
+            <canvas id="chart-regions"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Répartition par Zone / Tranche de distance</h3>
+            <span class="card-tag">Tarif moyen (FCFA/t)</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-zones"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Croisement Concentration Spatiale (20 km)</h3>
+            <span class="card-tag">Points par classe de densité</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-concentration"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Linéaire routier (km) par Classification DTGC</h3>
+            <span class="card-tag">Bitumé vs Non bitumé</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-routes"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Répartition Milieu Urbain vs Rural</h3>
+            <span class="card-tag">Accessibilité territoriale</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-milieu"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- VUE 3 : GESTION DES POINTS DE LIVRAISON -->
+  <main class="view" id="view-table">
+    <div class="container">
+      <div class="page-head">
+        <div>
+          <h1>Référentiel des Points de Livraison</h1>
+          <p class="muted">Consultez, enrichissez, modifiez ou exportez les points de livraison. Les nouveaux points sont automatiquement géocodés sur les couches administratives et tarifaires.</p>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-sm" id="btn-table-add">+ Ajouter un point</button>
+          <a class="btn btn-ghost btn-sm" href="/api/points/export/geojson">Export GeoJSON</a>
+          <a class="btn btn-ghost btn-sm" href="/api/points/export/csv">Export CSV</a>
+          <button class="btn btn-danger-ghost btn-sm" id="btn-reset-points">Réinitialiser (98)</button>
+        </div>
+      </div>
+
+      <div class="table-toolbar card">
+        <input type="text" id="tbl-search" class="input" placeholder="Filtrer par localité, commune, département..." />
+        <select id="tbl-region" class="select">
+          <option value="">Toutes régions</option>
+        </select>
+        <select id="tbl-milieu" class="select">
+          <option value="">Tous milieux</option>
+          <option value="URBAIN">URBAIN</option>
+          <option value="RURAL">RURAL</option>
+        </select>
+        <select id="tbl-zone" class="select">
+          <option value="">Toutes tranches</option>
+        </select>
+        <span class="muted" id="tbl-count">98 résultats</span>
+      </div>
+
+      <div class="card table-card">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Localité</th>
+                <th>Commune</th>
+                <th>Département</th>
+                <th>Région</th>
+                <th>Milieu</th>
+                <th>Tranche / Zone</th>
+                <th>Tarif / Tonne</th>
+                <th>Dist. EVS</th>
+                <th>Concentration</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="points-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- VUE 4 : VENTES & COMMANDES DE LIVRAISON -->
+  <main class="view" id="view-ventes">
+    <div class="container">
+      <div class="page-head">
+        <div>
+          <h1>Ventes &amp; Commandes de Livraison (PostgreSQL)</h1>
+          <p class="muted">Historique des devis et commandes enregistrés dans la table <span class="mono">ventes_livraisons</span> de la base <span class="mono">vente</span>. Créez une vente directement depuis le Simulateur de Tarif.</p>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-sm" id="btn-new-vente-from-tab">+ Nouvelle vente via Simulateur</button>
+          <a class="btn btn-ghost btn-sm" href="/api/ventes/export/csv">Export CSV Ventes</a>
+        </div>
+      </div>
+
+      <section class="kpi-grid" id="ventes-kpi-grid"></section>
+
+      <div class="card table-card">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Date</th>
+                <th>Client</th>
+                <th>Produit</th>
+                <th>Tonnage</th>
+                <th>Destination</th>
+                <th>Région / Zone</th>
+                <th>Dist. EVS</th>
+                <th>Montant estimé</th>
+                <th>Statut</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ventes-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- MODAL ENREGISTRER UNE VENTE -->
+  <div class="modal-backdrop hidden" id="vente-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Enregistrer une Vente / Devis de Livraison</h3>
+        <button class="icon-btn" id="btn-close-vente-modal">✕</button>
+      </div>
+      <form id="vente-form" class="modal-body">
+        <div class="sim-box" id="vente-sim-summary"></div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="v-client">Nom du client *</label>
+            <input type="text" id="v-client" class="input" required placeholder="Ex: Ets Diallo & Frères" />
+          </div>
+          <div class="form-field">
+            <label for="v-produit">Produit / Marchandise</label>
+            <input type="text" id="v-produit" class="input" value="Transport marchandise" />
+          </div>
+          <div class="form-field">
+            <label for="v-statut">Statut</label>
+            <select id="v-statut" class="select">
+              <option value="Confirmée">Confirmée</option>
+              <option value="Devis">Devis</option>
+              <option value="Livrée">Livrée</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="v-localite">Libellé destination</label>
+            <input type="text" id="v-localite" class="input" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="v-notes">Notes (optionnel)</label>
+          <input type="text" id="v-notes" class="input" placeholder="Référence bon de commande, contact chauffeur..." />
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" id="btn-cancel-vente-modal">Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer dans PostgreSQL</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL AJOUT / ÉDITION POINT -->
+  <div class="modal-backdrop hidden" id="point-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modal-title">Ajouter un point de livraison</h3>
+        <button class="icon-btn" id="btn-close-modal">✕</button>
+      </div>
+      <form id="point-form" class="modal-body">
+        <input type="hidden" id="f-id" />
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="f-localite">Localité *</label>
+            <input type="text" id="f-localite" class="input" required placeholder="Ex: Touba Toul" />
+          </div>
+          <div class="form-field">
+            <label for="f-commune">Commune</label>
+            <input type="text" id="f-commune" class="input" placeholder="Ex: KHOMBOLE" />
+          </div>
+          <div class="form-field">
+            <label for="f-lon">Longitude (WGS84) *</label>
+            <input type="number" step="0.000001" id="f-lon" class="input mono" required placeholder="-16.700000" />
+          </div>
+          <div class="form-field">
+            <label for="f-lat">Latitude (WGS84) *</label>
+            <input type="number" step="0.000001" id="f-lat" class="input mono" required placeholder="14.760000" />
+          </div>
+        </div>
+
+        <div class="pick-row">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-pick-on-map">
+            📍 Pointer les coordonnées sur la carte
+          </button>
+          <span class="muted small-text">Les champs Région, Département et Zone sont auto-détectés si laissés vides.</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="f-region">Région (optionnel)</label>
+            <input type="text" id="f-region" class="input" placeholder="Auto-détectée par SIG" />
+          </div>
+          <div class="form-field">
+            <label for="f-dept">Département (optionnel)</label>
+            <input type="text" id="f-dept" class="input" placeholder="Auto-détecté par SIG" />
+          </div>
+          <div class="form-field">
+            <label for="f-milieu">Milieu</label>
+            <select id="f-milieu" class="select">
+              <option value="RURAL">RURAL</option>
+              <option value="URBAIN">URBAIN</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="f-distance">Tranche / Zone (optionnel)</label>
+            <input type="text" id="f-distance" class="input" placeholder="Auto selon zone tarifaire" />
+          </div>
+          <div class="form-field">
+            <label for="f-tarif">Tarif / Tonne (optionnel)</label>
+            <input type="text" id="f-tarif" class="input" placeholder="Ex: 7500f (auto si vide)" />
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" id="btn-cancel-modal">Annuler</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-point">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
