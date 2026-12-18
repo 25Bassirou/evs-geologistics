@@ -433,11 +433,11 @@ def ensure_postgis_initialized(source_dir: Path = SOURCE_DIR, force: bool = Fals
             counts["points_livraison"] = import_points_livraison(cur, source_dir, force=force)
             counts["ventes_livraisons"] = _table_count(cur, "ventes_livraisons")
 
-            # 9. Comptes utilisateurs EVS par défaut (synchrones avec EVS RSE GeoPortail + compte Transport)
+            # 9. Comptes utilisateurs domaine Transport + SuperAdmin
+            cur.execute("DELETE FROM utilisateurs WHERE email = 'rse@elephantvert.sn' AND role = 'rse_manager';")
             default_users = [
                 ("admin@elephantvert.sn", "Directeur Système EVS", "super_admin", "Admin@EVS2026!"),
                 ("transport@elephantvert.sn", "Responsable Transport EVS", "transport_manager", "Transport@EVS2026!"),
-                ("rse@elephantvert.sn", "Responsable RSE Sénégal", "rse_manager", "Rse@EVS2026!"),
             ]
             for email, full_name, role, raw_pwd in default_users:
                 cur.execute(

@@ -1525,8 +1525,9 @@ async function loadUsers() {
   try {
     const users = await apiJson("/api/users");
     const roleLabels = {
-      super_admin: "Super Admin",
+      super_admin: "Super Admin (2 portails)",
       transport_manager: "Resp. Transport",
+      transport_viewer: "Consultation Transport",
       rse_manager: "Resp. RSE",
       viewer: "Consultation",
     };

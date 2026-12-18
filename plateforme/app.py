@@ -6,11 +6,16 @@ tarifaire, les ventes et la gestion des points de livraison.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
+import time
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 
@@ -18,6 +23,8 @@ from geo_engine import GeoPlatformEngine
 
 RUNTIME_DIR = Path(__file__).resolve().parent
 SOURCE_DIR = Path(os.environ.get("EVS_DATA_DIR", str(RUNTIME_DIR.parent)))
+SSO_SECRET = os.environ.get("EVS_SSO_SECRET", "evs-senegal-cross-portal-sso-2026")
+RSE_PORTAL_URL = os.environ.get("RSE_PORTAL_URL", "https://evs-geoportail-rse.up.railway.app")
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = os.environ.get("SECRET_KEY", "evs-senegal-transport-session-2026")
@@ -29,6 +36,33 @@ engine = GeoPlatformEngine(source_dir=SOURCE_DIR, runtime_dir=RUNTIME_DIR)
 
 def _current_user() -> dict[str, Any] | None:
     return session.get("user")
+
+
+def _create_sso_token(email: str) -> str:
+    payload = {"email": email.strip().lower(), "role": "super_admin", "exp": int(time.time()) + 120}
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(SSO_SECRET.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{payload_b64}.{sig}"
+
+
+def _verify_sso_token(token: str) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+    try:
+        payload_b64, sig = token.split(".", 1)
+        expected_sig = hmac.new(SSO_SECRET.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if int(data.get("exp", 0)) < int(time.time()):
+            return None
+        if data.get("role") != "super_admin":
+            return None
+        return data
+    except Exception:
+        return None
 
 
 def login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -114,6 +148,31 @@ def api_auth_me():
     if not u:
         return jsonify({"authenticated": False}), 401
     return jsonify({"authenticated": True, "user": u})
+
+
+@app.route("/sso/to-rse", methods=["GET"])
+@login_required
+def sso_to_rse():
+    """Bascule SuperAdmin vers EVS RSE GeoPortail via SSO signé (même onglet)."""
+    u = _current_user()
+    if not u or u.get("role") != "super_admin":
+        return jsonify({"error": "Accès inter-portails réservé au Super Administrateur."}), 403
+    token = _create_sso_token(u["email"])
+    return redirect(f"{RSE_PORTAL_URL.rstrip('/')}/?sso={quote(token)}")
+
+
+@app.route("/sso/login", methods=["GET"])
+def sso_login():
+    """Connexion SuperAdmin depuis EVS RSE GeoPortail via jeton SSO signé."""
+    token = request.args.get("token", "")
+    data = _verify_sso_token(token)
+    if not data:
+        return render_template("login.html", error="Lien de bascule expiré ou invalide. Connectez-vous avec vos identifiants."), 401
+    user = engine.get_super_admin_by_email(data.get("email", ""))
+    if not user:
+        return render_template("login.html", error="Compte Super Administrateur introuvable ou désactivé."), 403
+    session["user"] = user
+    return redirect(url_for("index"))
 
 
 # ---------------- APPLICATION PRINCIPALE ----------------

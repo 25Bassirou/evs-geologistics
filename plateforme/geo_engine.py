@@ -743,8 +743,10 @@ class GeoPlatformEngine:
         }
 
     # ---------------- AUTHENTIFICATION & UTILISATEURS ----------------
+    TRANSPORT_ALLOWED_ROLES = ("super_admin", "transport_manager", "transport_viewer")
+
     def authenticate_user(self, email: str, password: str) -> dict[str, Any] | None:
-        """Vérifie les identifiants d'un utilisateur et retourne son profil s'il est valide."""
+        """Vérifie les identifiants et s'assure que le rôle appartient au domaine Transport (ou super_admin)."""
         email_clean = (email or "").strip().lower()
         if not email_clean or not password:
             return None
@@ -762,7 +764,34 @@ class GeoPlatformEngine:
                 row = cur.fetchone()
                 if not row or not row["is_active"]:
                     return None
+                if row["role"] not in self.TRANSPORT_ALLOWED_ROLES:
+                    return None
                 if not check_password_hash(row["password_hash"], password):
+                    return None
+                cur.execute("UPDATE utilisateurs SET last_login = NOW() WHERE id = %s;", (row["id"],))
+                return {
+                    "id": row["id"],
+                    "email": row["email"],
+                    "full_name": row["full_name"],
+                    "role": row["role"],
+                }
+
+    def get_super_admin_by_email(self, email: str) -> dict[str, Any] | None:
+        """Retourne le profil super_admin actif pour le SSO inter-plateformes."""
+        email_clean = (email or "").strip().lower()
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, email, full_name, role, is_active
+                    FROM utilisateurs
+                    WHERE LOWER(email) = %s AND role = 'super_admin' AND is_active = TRUE
+                    LIMIT 1;
+                    """,
+                    (email_clean,),
+                )
+                row = cur.fetchone()
+                if not row:
                     return None
                 cur.execute("UPDATE utilisateurs SET last_login = NOW() WHERE id = %s;", (row["id"],))
                 return {
@@ -797,7 +826,7 @@ class GeoPlatformEngine:
             raise ValueError("Le nom complet est requis.")
         if len(password or "") < 6:
             raise ValueError("Le mot de passe doit contenir au moins 6 caractères.")
-        role_clean = role if role in ("super_admin", "transport_manager", "rse_manager", "viewer") else "transport_manager"
+        role_clean = role if role in self.TRANSPORT_ALLOWED_ROLES else "transport_manager"
 
         with get_conn(dict_cursor=True) as conn:
             with conn.cursor() as cur:
