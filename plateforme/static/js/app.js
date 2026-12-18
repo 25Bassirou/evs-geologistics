@@ -476,9 +476,9 @@ function buildLeafletLayer(name, geojson) {
         const p = ft.properties;
         layer.bindPopup(
           `<div class="popup-card">
-            <div class="popup-title">🏭 ${escapeHtml(p.Name || "Site EVS")}</div>
+            <div class="popup-title">🏭 Usine Éléphant Vert Sénégal (EVS)</div>
             <div class="popup-meta">
-              Hub logistique central (Origine des livraisons)<br/>
+              Point de départ des camions de livraison<br/>
               UTM 28N : <span class="mono">${p.X}, ${p.Y}</span>
             </div>
           </div>`
@@ -798,6 +798,15 @@ function updateDynamicLegend() {
     html += `<div class="legend-group-title">Carte de chaleur — ${metricLabel}</div>
       <div class="legend-gradient-bar"></div>
       <div class="legend-gradient-labels"><span>Faible</span><span>Moyenne</span><span>Forte</span></div>`;
+  }
+
+  const zonesOn = document.querySelector('input[data-layer="zones_tarifaires"]')?.checked;
+  if (zonesOn && STATE.meta?.zones_tarifaires?.length) {
+    html += `<div class="legend-group-title">Zones de desserte (intervalles de distance)</div>`;
+    STATE.meta.zones_tarifaires.forEach((z) => {
+      const col = ZONE_COLORS[z.Zones] || "#64748b";
+      html += `<div class="legend-row"><span class="legend-color" style="background:${col}"></span>${escapeHtml(z.Zones)} <span class="mono muted" style="margin-left:auto">${escapeHtml(z.Tarif_base)}</span></div>`;
+    });
   }
 
   const concOn = document.querySelector('input[data-layer="concentration"]').checked;

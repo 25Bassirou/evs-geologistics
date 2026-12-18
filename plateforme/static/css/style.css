@@ -89,15 +89,21 @@ html, body {
   min-width: 240px;
 }
 
-.brand-logo {
-  width: 36px;
-  height: 36px;
+.brand-logo-evs {
+  height: 40px;
+  padding: 4px 8px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #10b981, #0284c7);
-  display: grid;
-  place-items: center;
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.25);
+  flex-shrink: 0;
+}
+.brand-logo-evs img {
+  height: 30px;
+  width: auto;
+  display: block;
 }
 
 .brand-title {

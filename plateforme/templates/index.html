@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EVS GeoLogistics — Plateforme WebSIG &amp; Tarification Sénégal</title>
+  <title>Éléphant Vert Sénégal (EVS) — Cartographie Transport &amp; Zones Tarifaires</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon-evs.png') }}" />
 
   <!-- Polices -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -22,15 +23,12 @@
   <!-- Barre supérieure -->
   <header class="topbar">
     <div class="topbar-brand">
-      <div class="brand-logo" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          <circle cx="12" cy="11" r="3"/>
-        </svg>
+      <div class="brand-logo-evs">
+        <img src="{{ url_for('static', filename='img/logo-evs.svg') }}" alt="Logo Éléphant Vert Sénégal" />
       </div>
       <div>
-        <div class="brand-title">EVS GeoLogistics</div>
-        <div class="brand-sub">WebSIG &amp; Ventes • PostgreSQL / PostGIS (<span class="mono">vente</span>)</div>
+        <div class="brand-title">Éléphant Vert Sénégal</div>
+        <div class="brand-sub">Transport Camions &amp; Zones Tarifaires • PostGIS (<span class="mono">vente</span>)</div>
       </div>
     </div>
 
@@ -56,8 +54,8 @@
     </nav>
 
     <div class="topbar-actions">
-      <button class="btn btn-ghost btn-sm" id="btn-focus-evs" title="Centrer la carte sur le Site EVS">
-        <span class="dot-evs"></span> Site EVS
+      <button class="btn btn-ghost btn-sm" id="btn-focus-evs" title="Centrer la carte sur l'Usine EVS (départ camions)">
+        <span class="dot-evs"></span> Usine EVS
       </button>
       <button class="btn btn-ghost btn-sm" id="btn-fit-senegal" title="Vue d'ensemble du Sénégal">
         Vue Sénégal
@@ -226,7 +224,7 @@
         <!-- Bandeau mode interactif -->
         <div class="map-mode-banner" id="map-mode-banner">
           <span class="pulse-dot"></span>
-          <span id="map-mode-text">Cliquez n'importe où sur la carte pour simuler un tarif de livraison depuis le Site EVS</span>
+          <span id="map-mode-text">Cliquez sur la carte pour planifier un trajet camion et estimer le tarif depuis l'usine EVS</span>
         </div>
 
         <!-- Coordonnées curseur -->
@@ -238,7 +236,7 @@
       <!-- Panneau droit : Simulateur de Tarif -->
       <aside class="panel-right" id="panel-right">
         <div class="panel-header">
-          <h2>Simulateur de Tarif</h2>
+          <h2>Planification &amp; Tarif Camion</h2>
           <button class="icon-btn" id="btn-toggle-right" title="Réduire le simulateur">»</button>
         </div>
 
@@ -282,8 +280,8 @@
     <div class="container">
       <div class="page-head">
         <div>
-          <h1>Tableau de Bord Analytique &amp; Décisionnel</h1>
-          <p class="muted">Synthèse des 98+ points de livraison, zones tarifaires, concentration spatiale (20 km) et réseau routier autour du Site EVS.</p>
+          <h1>Tableau de Bord Transport — Éléphant Vert Sénégal</h1>
+          <p class="muted">Outil d'aide à la planification des déplacements camions au départ de l'usine EVS : zones de desserte par intervalles de distance, localités, concentration spatiale (20 km) et réseau routier.</p>
         </div>
         <button class="btn btn-ghost btn-sm" id="btn-refresh-analytics">Actualiser les indicateurs</button>
       </div>
