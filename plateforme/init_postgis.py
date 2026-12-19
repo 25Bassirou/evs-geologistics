@@ -175,8 +175,10 @@ CREATE TABLE IF NOT EXISTS points_livraison (
 
 CREATE TABLE IF NOT EXISTS ventes_livraisons (
     id SERIAL PRIMARY KEY,
+    numero_fiche TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     client_nom TEXT NOT NULL,
+    client_contact TEXT,
     produit TEXT,
     tonnage DOUBLE PRECISION NOT NULL,
     point_id INTEGER REFERENCES points_livraison(id) ON DELETE SET NULL,
@@ -189,10 +191,24 @@ CREATE TABLE IF NOT EXISTS ventes_livraisons (
     tarif_unitaire_max INTEGER,
     cout_total_min BIGINT,
     cout_total_max BIGINT,
+    prix_chauffeur BIGINT,
+    chauffeur_nom TEXT,
+    chauffeur_prenom TEXT,
+    chauffeur_tel TEXT,
+    chauffeur_plaque TEXT,
     statut TEXT NOT NULL DEFAULT 'Devis',
     notes TEXT,
     geom geometry(Point, 32628)
 );
+
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS numero_fiche TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS client_contact TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS prix_chauffeur BIGINT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_nom TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_prenom TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_tel TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_plaque TEXT;
+UPDATE ventes_livraisons SET numero_fiche = 'EVS-LIV-' || LPAD(id::text, 4, '0') WHERE numero_fiche IS NULL;
 
 CREATE TABLE IF NOT EXISTS utilisateurs (
     id SERIAL PRIMARY KEY,

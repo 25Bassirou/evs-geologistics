@@ -250,6 +250,22 @@ html, body {
   max-width: 780px;
 }
 
+.modal-scroll {
+  max-height: 78vh;
+  overflow-y: auto;
+}
+
+.fiche-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 680px) {
+  .fiche-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .users-create-grid {
   display: grid;
   grid-template-columns: 1.2fr 1.4fr 1.1fr 1fr auto;

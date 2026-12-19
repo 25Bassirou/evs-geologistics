@@ -438,15 +438,14 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>#</th>
+                <th>N° Fiche</th>
                 <th>Date</th>
-                <th>Client</th>
-                <th>Produit</th>
-                <th>Tonnage</th>
-                <th>Destination</th>
-                <th>Région / Zone</th>
-                <th>Dist. EVS</th>
-                <th>Montant estimé</th>
+                <th>Commanditaire &amp; Contact</th>
+                <th>Lieu &amp; Coordonnées</th>
+                <th>Zone &amp; Dist. Usine</th>
+                <th>Tonnes</th>
+                <th>Prix chauffeur</th>
+                <th>Chauffeur &amp; Plaque</th>
                 <th>Statut</th>
                 <th>Actions</th>
               </tr>
@@ -458,23 +457,62 @@
     </div>
   </main>
 
-  <!-- MODAL ENREGISTRER UNE VENTE -->
+  <!-- MODAL ENREGISTRER / ÉDITER UNE LIVRAISON & FICHE -->
   <div class="modal-backdrop hidden" id="vente-modal">
-    <div class="modal">
+    <div class="modal modal-lg">
       <div class="modal-head">
-        <h3>Enregistrer une Vente / Devis de Livraison</h3>
+        <h3 id="vente-modal-title">Enregistrer une Livraison &amp; Générer la Fiche</h3>
         <button class="icon-btn" id="btn-close-vente-modal">✕</button>
       </div>
-      <form id="vente-form" class="modal-body">
+      <form id="vente-form" class="modal-body modal-scroll">
+        <input type="hidden" id="v-id" />
         <div class="sim-box" id="vente-sim-summary"></div>
+
+        <div class="section-label">Commanditaire (Entreprise / Personne)</div>
         <div class="form-grid">
           <div class="form-field">
-            <label for="v-client">Nom du client *</label>
+            <label for="v-client">Entreprise / Personne ayant émis la commande *</label>
             <input type="text" id="v-client" class="input" required placeholder="Ex: Ets Diallo & Frères" />
           </div>
           <div class="form-field">
+            <label for="v-client-contact">Contact commanditaire (Tél / Email) *</label>
+            <input type="text" id="v-client-contact" class="input" required placeholder="Ex: +221 77 123 45 67" />
+          </div>
+          <div class="form-field">
             <label for="v-produit">Produit / Marchandise</label>
-            <input type="text" id="v-produit" class="input" value="Transport marchandise" />
+            <input type="text" id="v-produit" class="input" value="Biofertilisant / Amendement EVS" />
+          </div>
+          <div class="form-field">
+            <label for="v-localite">Nom du lieu de livraison</label>
+            <input type="text" id="v-localite" class="input" required />
+          </div>
+          <div class="form-field">
+            <label for="v-tonnage">Nombre de tonnes</label>
+            <input type="number" step="0.5" min="0.5" id="v-tonnage" class="input mono" required />
+          </div>
+          <div class="form-field">
+            <label for="v-prix-chauffeur">Prix discuté avec le chauffeur (FCFA) *</label>
+            <input type="number" step="500" min="0" id="v-prix-chauffeur" class="input mono" required placeholder="Ex: 110000" />
+          </div>
+        </div>
+
+        <div class="section-label">Informations Chauffeur &amp; Camion</div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="v-chauffeur-nom">Nom du chauffeur *</label>
+            <input type="text" id="v-chauffeur-nom" class="input" required placeholder="Ex: NDIAYE" />
+          </div>
+          <div class="form-field">
+            <label for="v-chauffeur-prenom">Prénom du chauffeur *</label>
+            <input type="text" id="v-chauffeur-prenom" class="input" required placeholder="Ex: Abdoulaye" />
+          </div>
+          <div class="form-field">
+            <label for="v-chauffeur-tel">Téléphone chauffeur *</label>
+            <input type="text" id="v-chauffeur-tel" class="input mono" required placeholder="Ex: +221 77 654 32 10" />
+          </div>
+          <div class="form-field">
+            <label for="v-chauffeur-plaque">Numéro de plaque camion *</label>
+            <input type="text" id="v-chauffeur-plaque" class="input mono" required placeholder="Ex: DK-4582-AB" />
           </div>
           <div class="form-field">
             <label for="v-statut">Statut</label>
@@ -485,19 +523,31 @@
             </select>
           </div>
           <div class="form-field">
-            <label for="v-localite">Libellé destination</label>
-            <input type="text" id="v-localite" class="input" />
+            <label for="v-notes">Notes (optionnel)</label>
+            <input type="text" id="v-notes" class="input" placeholder="Référence bon, consignes..." />
           </div>
         </div>
-        <div class="form-field">
-          <label for="v-notes">Notes (optionnel)</label>
-          <input type="text" id="v-notes" class="input" placeholder="Référence bon de commande, contact chauffeur..." />
-        </div>
+
         <div class="modal-foot">
           <button type="button" class="btn btn-ghost" id="btn-cancel-vente-modal">Annuler</button>
-          <button type="submit" class="btn btn-primary">Enregistrer la commande</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-vente">Enregistrer &amp; Générer Fiche</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL APERÇU FICHE DE LIVRAISON -->
+  <div class="modal-backdrop hidden" id="fiche-modal">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3 id="fiche-modal-title">Fiche de Livraison</h3>
+        <button class="icon-btn" id="btn-close-fiche-modal">✕</button>
+      </div>
+      <div class="modal-body modal-scroll" id="fiche-modal-body"></div>
+      <div class="modal-foot" style="padding: 12px 18px;">
+        <button type="button" class="btn btn-ghost" id="btn-close-fiche-modal-2">Fermer</button>
+        <a class="btn btn-primary" id="btn-print-fiche" href="#" target="_blank" rel="noopener">🖨️ Ouvrir / Imprimer (PDF)</a>
+      </div>
     </div>
   </div>
 

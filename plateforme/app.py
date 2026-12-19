@@ -339,18 +339,33 @@ def api_create_vente():
         return jsonify({"error": str(exc)}), 400
 
 
-@app.route("/api/ventes/<int:vente_id>", methods=["PATCH"])
+@app.route("/api/ventes/<int:vente_id>", methods=["PATCH", "PUT"])
 @api_write_required
 def api_update_vente(vente_id: int):
-    """Met à jour le statut d'une vente."""
+    """Met à jour une fiche de livraison (statut ou champs complets)."""
     payload = request.get_json(silent=True) or {}
-    statut = str(payload.get("statut") or "").strip()
-    if not statut:
-        return jsonify({"error": "Statut requis."}), 400
     try:
-        return jsonify(engine.update_vente_statut(vente_id, statut))
+        if request.method == "PATCH" and set(payload.keys()) == {"statut"}:
+            statut = str(payload.get("statut") or "").strip()
+            if not statut:
+                return jsonify({"error": "Statut requis."}), 400
+            return jsonify(engine.update_vente_statut(vente_id, statut))
+        return jsonify(engine.update_vente(vente_id, payload))
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.route("/ventes/<int:vente_id>/fiche", methods=["GET"])
+@login_required
+def fiche_livraison_page(vente_id: int):
+    """Affiche la fiche de livraison officielle imprimable / PDF."""
+    try:
+        fiche = engine.get_vente_by_id(vente_id)
+    except KeyError:
+        return redirect(url_for("index"))
+    return render_template("fiche_livraison.html", fiche=fiche, user=_current_user())
 
 
 @app.route("/api/ventes/<int:vente_id>", methods=["DELETE"])

@@ -496,30 +496,58 @@ class GeoPlatformEngine:
         return buf.getvalue()
 
     # ---------------- GESTION DES VENTES / COMMANDES DE LIVRAISON ----------------
+    _VENTE_SELECT_SQL = """
+        SELECT id,
+               COALESCE(numero_fiche, 'EVS-LIV-' || LPAD(id::text, 4, '0')) AS numero_fiche,
+               TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS date_creation,
+               client_nom,
+               COALESCE(client_contact, '') AS client_contact,
+               produit, tonnage, point_id, localite, region, departement,
+               zone_tarifaire, dist_evs_km, tarif_unitaire_min, tarif_unitaire_max,
+               cout_total_min, cout_total_max,
+               prix_chauffeur,
+               COALESCE(chauffeur_nom, '') AS chauffeur_nom,
+               COALESCE(chauffeur_prenom, '') AS chauffeur_prenom,
+               COALESCE(chauffeur_tel, '') AS chauffeur_tel,
+               COALESCE(chauffeur_plaque, '') AS chauffeur_plaque,
+               statut,
+               COALESCE(notes, '') AS notes,
+               ROUND(ST_X(ST_Transform(geom, 4326))::numeric, 6)::double precision AS lon,
+               ROUND(ST_Y(ST_Transform(geom, 4326))::numeric, 6)::double precision AS lat,
+               ROUND(ST_X(geom)::numeric, 2)::double precision AS utm_x,
+               ROUND(ST_Y(geom)::numeric, 2)::double precision AS utm_y
+        FROM ventes_livraisons
+    """
+
     def list_ventes(self) -> list[dict[str, Any]]:
-        """Liste toutes les ventes et devis enregistrés dans la table `ventes_livraisons`."""
+        """Liste toutes les ventes et fiches de livraison enregistrées dans `ventes_livraisons`."""
         with get_conn(dict_cursor=True) as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT id,
-                           TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS date_creation,
-                           client_nom, produit, tonnage, point_id, localite, region, departement,
-                           zone_tarifaire, dist_evs_km, tarif_unitaire_min, tarif_unitaire_max,
-                           cout_total_min, cout_total_max, statut, notes,
-                           ROUND(ST_X(ST_Transform(geom, 4326))::numeric, 6)::double precision AS lon,
-                           ROUND(ST_Y(ST_Transform(geom, 4326))::numeric, 6)::double precision AS lat
-                    FROM ventes_livraisons
-                    ORDER BY id DESC;
-                    """
-                )
+                cur.execute(self._VENTE_SELECT_SQL + " ORDER BY id DESC;")
                 return [dict(r) for r in cur.fetchall()]
 
+    def get_vente_by_id(self, vente_id: int) -> dict[str, Any]:
+        """Retourne une fiche de livraison complète par son identifiant."""
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(self._VENTE_SELECT_SQL + " WHERE id = %s LIMIT 1;", (vente_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise KeyError(f"Livraison #{vente_id} introuvable")
+                return dict(row)
+
+    @staticmethod
+    def _parse_optional_int(val: Any) -> int | None:
+        if val is None or str(val).strip() == "":
+            return None
+        return max(0, int(round(float(str(val).replace(" ", "")))))
+
     def create_vente(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Enregistre une vente/commande de livraison calculée via la simulation PostGIS."""
+        """Enregistre une livraison/commande et génère sa fiche complète."""
         client_nom = str(payload.get("client_nom") or "").strip()
         if not client_nom:
-            raise ValueError("Le nom du client est requis.")
+            raise ValueError("Le nom du client ou de l'entreprise est requis.")
+        client_contact = str(payload.get("client_contact") or "").strip()
         tonnage = max(0.1, float(payload.get("tonnage", 1.0)))
         point_id = payload.get("point_id")
         lon = payload.get("lon")
@@ -537,22 +565,30 @@ class GeoPlatformEngine:
         produit = str(payload.get("produit") or "Transport marchandise").strip()
         statut = str(payload.get("statut") or "Confirmée").strip()
         notes = str(payload.get("notes") or "").strip()
+        prix_chauffeur = self._parse_optional_int(payload.get("prix_chauffeur"))
+        chauffeur_nom = str(payload.get("chauffeur_nom") or "").strip().upper()
+        chauffeur_prenom = str(payload.get("chauffeur_prenom") or "").strip()
+        chauffeur_tel = str(payload.get("chauffeur_tel") or "").strip()
+        chauffeur_plaque = str(payload.get("chauffeur_plaque") or "").strip().upper()
 
         with get_conn(dict_cursor=True) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
                     INSERT INTO ventes_livraisons
-                        (client_nom, produit, tonnage, point_id, localite, region, departement,
+                        (client_nom, client_contact, produit, tonnage, point_id, localite, region, departement,
                          zone_tarifaire, dist_evs_km, tarif_unitaire_min, tarif_unitaire_max,
-                         cout_total_min, cout_total_max, statut, notes, geom)
+                         cout_total_min, cout_total_max, prix_chauffeur,
+                         chauffeur_nom, chauffeur_prenom, chauffeur_tel, chauffeur_plaque,
+                         statut, notes, geom)
                     VALUES
-                        (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                          ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), 4326), 32628))
                     RETURNING id;
                     """,
                     (
                         client_nom,
+                        client_contact,
                         produit,
                         tonnage,
                         int(point_id) if point_id else None,
@@ -565,6 +601,11 @@ class GeoPlatformEngine:
                         sim["tarif_unitaire_max"],
                         sim["cout_total_min"],
                         sim["cout_total_max"],
+                        prix_chauffeur,
+                        chauffeur_nom,
+                        chauffeur_prenom,
+                        chauffeur_tel,
+                        chauffeur_plaque,
                         statut,
                         notes,
                         sim["lon"],
@@ -572,11 +613,59 @@ class GeoPlatformEngine:
                     ),
                 )
                 new_id = int(cur.fetchone()["id"])
+                cur.execute(
+                    "UPDATE ventes_livraisons SET numero_fiche = %s WHERE id = %s;",
+                    (f"EVS-LIV-{new_id:04d}", new_id),
+                )
 
-        for v in self.list_ventes():
-            if v["id"] == new_id:
-                return v
-        raise RuntimeError("Erreur lors de la création de la vente")
+        return self.get_vente_by_id(new_id)
+
+    def update_vente(self, vente_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        """Met à jour les informations complètes d'une fiche de livraison."""
+        existing = self.get_vente_by_id(vente_id)
+        client_nom = str(payload.get("client_nom") if payload.get("client_nom") is not None else existing["client_nom"]).strip()
+        if not client_nom:
+            raise ValueError("Le nom du client ou de l'entreprise est requis.")
+        client_contact = str(payload.get("client_contact") if payload.get("client_contact") is not None else existing["client_contact"]).strip()
+        produit = str(payload.get("produit") if payload.get("produit") is not None else existing["produit"]).strip()
+        localite = str(payload.get("localite") if payload.get("localite") is not None else existing["localite"]).strip()
+        statut = str(payload.get("statut") if payload.get("statut") is not None else existing["statut"]).strip()
+        notes = str(payload.get("notes") if payload.get("notes") is not None else existing["notes"]).strip()
+        chauffeur_nom = str(payload.get("chauffeur_nom") if payload.get("chauffeur_nom") is not None else existing["chauffeur_nom"]).strip().upper()
+        chauffeur_prenom = str(payload.get("chauffeur_prenom") if payload.get("chauffeur_prenom") is not None else existing["chauffeur_prenom"]).strip()
+        chauffeur_tel = str(payload.get("chauffeur_tel") if payload.get("chauffeur_tel") is not None else existing["chauffeur_tel"]).strip()
+        chauffeur_plaque = str(payload.get("chauffeur_plaque") if payload.get("chauffeur_plaque") is not None else existing["chauffeur_plaque"]).strip().upper()
+        prix_chauffeur = (
+            self._parse_optional_int(payload.get("prix_chauffeur"))
+            if "prix_chauffeur" in payload
+            else existing["prix_chauffeur"]
+        )
+
+        tonnage = max(0.1, float(payload.get("tonnage") if payload.get("tonnage") is not None else existing["tonnage"]))
+        cout_total_min = round(existing["tarif_unitaire_min"] * tonnage)
+        cout_total_max = round(existing["tarif_unitaire_max"] * tonnage)
+
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE ventes_livraisons
+                    SET client_nom=%s, client_contact=%s, produit=%s, tonnage=%s,
+                        cout_total_min=%s, cout_total_max=%s,
+                        localite=%s, prix_chauffeur=%s,
+                        chauffeur_nom=%s, chauffeur_prenom=%s, chauffeur_tel=%s, chauffeur_plaque=%s,
+                        statut=%s, notes=%s
+                    WHERE id=%s;
+                    """,
+                    (
+                        client_nom, client_contact, produit, tonnage,
+                        cout_total_min, cout_total_max,
+                        localite, prix_chauffeur,
+                        chauffeur_nom, chauffeur_prenom, chauffeur_tel, chauffeur_plaque,
+                        statut, notes, vente_id,
+                    ),
+                )
+        return self.get_vente_by_id(vente_id)
 
     def update_vente_statut(self, vente_id: int, statut: str) -> dict[str, Any]:
         """Met à jour le statut d'une vente (Devis, Confirmée, Livrée, Annulée)."""
@@ -585,10 +674,7 @@ class GeoPlatformEngine:
                 cur.execute("UPDATE ventes_livraisons SET statut = %s WHERE id = %s;", (statut, vente_id))
                 if cur.rowcount == 0:
                     raise KeyError(f"Vente #{vente_id} introuvable")
-        for v in self.list_ventes():
-            if v["id"] == vente_id:
-                return v
-        raise KeyError(f"Vente #{vente_id} introuvable")
+        return self.get_vente_by_id(vente_id)
 
     def delete_vente(self, vente_id: int) -> bool:
         """Supprime une vente."""
@@ -598,15 +684,16 @@ class GeoPlatformEngine:
                 return cur.rowcount > 0
 
     def export_ventes_csv(self) -> str:
-        """Exporte le journal des ventes en CSV."""
+        """Exporte le journal des ventes et fiches de livraison en CSV."""
         rows = self.list_ventes()
         buf = io.StringIO()
         buf.write("\ufeff")
         fieldnames = [
-            "id", "date_creation", "client_nom", "produit", "tonnage",
+            "id", "numero_fiche", "date_creation", "client_nom", "client_contact", "produit", "tonnage",
             "localite", "departement", "region", "zone_tarifaire", "dist_evs_km",
             "tarif_unitaire_min", "tarif_unitaire_max", "cout_total_min", "cout_total_max",
-            "statut", "notes", "lon", "lat",
+            "prix_chauffeur", "chauffeur_nom", "chauffeur_prenom", "chauffeur_tel", "chauffeur_plaque",
+            "statut", "notes", "lon", "lat", "utm_x", "utm_y",
         ]
         writer = csv.DictWriter(buf, fieldnames=fieldnames, delimiter=";", extrasaction="ignore")
         writer.writeheader()

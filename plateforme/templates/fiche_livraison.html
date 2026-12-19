@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fiche de Livraison {{ fiche.numero_fiche }} — Éléphant Vert Sénégal</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon-evs.png') }}" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #eef2f6;
+      color: #0f172a;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 24px 16px;
+      line-height: 1.45;
+      font-size: 13.5px;
+    }
+    .toolbar {
+      max-width: 820px;
+      margin: 0 auto 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 600;
+      font-size: 13px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #36661D;
+      border-color: #36661D;
+      color: #ffffff;
+    }
+    .sheet {
+      max-width: 820px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 28px 32px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+    .sheet-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding-bottom: 16px;
+      border-bottom: 3px solid #59A332;
+      margin-bottom: 20px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand img {
+      height: 52px;
+      width: auto;
+    }
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 800;
+      color: #36661D;
+    }
+    .brand p {
+      font-size: 12px;
+      color: #475569;
+    }
+    .doc-meta {
+      text-align: right;
+    }
+    .doc-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .doc-date {
+      font-size: 12px;
+      color: #475569;
+      margin-top: 2px;
+    }
+    .status-badge {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .section {
+      margin-bottom: 18px;
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #36661D;
+      background: #f0fdf4;
+      border-left: 4px solid #59A332;
+      padding: 6px 10px;
+      margin-bottom: 10px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 18px;
+    }
+    .field {
+      border-bottom: 1px dashed #e2e8f0;
+      padding-bottom: 6px;
+    }
+    .field-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .field-val {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-top: 2px;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .highlight-box {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-top: 10px;
+    }
+    .hl-item .field-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .hl-item.primary .field-val {
+      color: #15803d;
+    }
+    .signatures {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .sig-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px 12px;
+      min-height: 82px;
+    }
+    .sig-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #475569;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { border: none; box-shadow: none; padding: 10px 14px; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <a class="btn" href="/">← Retour à la plateforme</a>
+    <button class="btn btn-primary" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button>
+  </div>
+
+  <article class="sheet">
+    <header class="sheet-header">
+      <div class="brand">
+        <img src="{{ url_for('static', filename='img/logo-evs.svg') }}" alt="Logo Éléphant Vert Sénégal" />
+        <div>
+          <h1>FICHE DE LIVRAISON &amp; TRANSPORT</h1>
+          <p>Éléphant Vert Sénégal — Départ Usine EVS</p>
+        </div>
+      </div>
+      <div class="doc-meta">
+        <div class="doc-num">{{ fiche.numero_fiche }}</div>
+        <div class="doc-date">Émise le {{ fiche.date_creation }} (UTC)</div>
+        <span class="status-badge">{{ fiche.statut }}</span>
+      </div>
+    </header>
+
+    <section class="section">
+      <div class="section-title">1. Donneur d'ordre (Commande)</div>
+      <div class="grid">
+        <div class="field">
+          <div class="field-label">Personne / Entreprise ayant émis la commande</div>
+          <div class="field-val">{{ fiche.client_nom }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Contact commanditaire</div>
+          <div class="field-val">{{ fiche.client_contact or 'Non renseigné' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Produit / Marchandise</div>
+          <div class="field-val">{{ fiche.produit or 'Transport marchandise' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Notes / Référence</div>
+          <div class="field-val">{{ fiche.notes or '—' }}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">2. Destination, Distance &amp; Tarification</div>
+      <div class="grid">
+        <div class="field">
+          <div class="field-label">Lieu de livraison</div>
+          <div class="field-val">{{ fiche.localite }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Région / Département</div>
+          <div class="field-val">{{ fiche.region }} / {{ fiche.departement }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Coordonnées géographiques</div>
+          <div class="field-val mono">Lat {{ fiche.lat }}, Lon {{ fiche.lon }} (UTM: {{ fiche.utm_x }}, {{ fiche.utm_y }})</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Zone tarifaire concernée</div>
+          <div class="field-val">{{ fiche.zone_tarifaire }}</div>
+        </div>
+      </div>
+
+      <div class="highlight-box">
+        <div class="hl-item">
+          <div class="field-label">Distance / Usine EVS</div>
+          <div class="field-val mono">{{ fiche.dist_evs_km }} km</div>
+        </div>
+        <div class="hl-item">
+          <div class="field-label">Tonnage</div>
+          <div class="field-val mono">{{ fiche.tonnage }} t</div>
+        </div>
+        <div class="hl-item primary">
+          <div class="field-label">Prix discuté avec le chauffeur</div>
+          <div class="field-val mono">
+            {% if fiche.prix_chauffeur is not none %}
+              {{ "{:,}".format(fiche.prix_chauffeur).replace(",", " ") }} FCFA
+            {% else %}
+              Non renseigné
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">3. Informations sur le Chauffeur &amp; Véhicule</div>
+      <div class="grid">
+        <div class="field">
+          <div class="field-label">Nom du chauffeur</div>
+          <div class="field-val">{{ fiche.chauffeur_nom or 'Non renseigné' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Prénom du chauffeur</div>
+          <div class="field-val">{{ fiche.chauffeur_prenom or 'Non renseigné' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Téléphone du chauffeur</div>
+          <div class="field-val mono">{{ fiche.chauffeur_tel or 'Non renseigné' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Numéro de plaque (Camion)</div>
+          <div class="field-val mono">{{ fiche.chauffeur_plaque or 'Non renseigné' }}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="signatures">
+      <div class="sig-box">
+        <div class="sig-title">Responsable Transport EVS</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-title">Chauffeur ({{ fiche.chauffeur_prenom }} {{ fiche.chauffeur_nom }})</div>
+      </div>
+      <div class="sig-box">
+        <div class="sig-title">Réceptionnaire ({{ fiche.localite }})</div>
+      </div>
+    </section>
+  </article>
+</body>
+</html>

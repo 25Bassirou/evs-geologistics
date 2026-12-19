@@ -415,6 +415,8 @@ function bindUIEvents() {
   document.getElementById("btn-close-vente-modal").addEventListener("click", closeVenteModal);
   document.getElementById("btn-cancel-vente-modal").addEventListener("click", closeVenteModal);
   document.getElementById("vente-form").addEventListener("submit", handleSaveVente);
+  document.getElementById("btn-close-fiche-modal").addEventListener("click", closeFicheModal);
+  document.getElementById("btn-close-fiche-modal-2").addEventListener("click", closeFicheModal);
   document.getElementById("btn-new-vente-from-tab").addEventListener("click", () => {
     switchToMapTab();
     toast("Cliquez sur la carte ou choisissez une localité dans le simulateur pour créer une vente.");
@@ -1400,27 +1402,44 @@ function renderVentesView() {
   const tbody = document.getElementById("ventes-tbody");
   if (!STATE.ventes.length) {
     tbody.innerHTML =
-      '<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">Aucune vente enregistrée pour le moment. Utilisez le Simulateur de Tarif sur la carte pour créer une vente ou un devis.</td></tr>';
+      '<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">Aucune livraison enregistrée. Cliquez sur une destination sur la carte puis « Enregistrer en Vente / Devis » pour générer une fiche de livraison.</td></tr>';
     return;
   }
 
   tbody.innerHTML = STATE.ventes
     .map((v) => {
-      const montant =
+      const prixChauf =
+        v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Non saisi";
+      const refMontant =
         v.cout_total_min === v.cout_total_max
           ? fmtFCFA(v.cout_total_min)
           : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
+      const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non assigné";
       return `
         <tr>
-          <td class="mono muted">${v.id}</td>
+          <td class="mono"><strong>${escapeHtml(v.numero_fiche)}</strong><div class="muted small-text">${escapeHtml(v.produit || "")}</div></td>
           <td class="mono small-text">${escapeHtml(v.date_creation)}</td>
-          <td><strong>${escapeHtml(v.client_nom)}</strong></td>
-          <td>${escapeHtml(v.produit)}</td>
-          <td class="mono">${v.tonnage} t</td>
-          <td>${escapeHtml(v.localite)}</td>
-          <td>${escapeHtml(v.region)} <span class="muted small-text">(${escapeHtml(v.zone_tarifaire)})</span></td>
-          <td class="mono">${v.dist_evs_km} km</td>
-          <td><span class="tag tag-tarif">${montant}</span></td>
+          <td>
+            <strong>${escapeHtml(v.client_nom)}</strong>
+            <div class="muted small-text">${escapeHtml(v.client_contact || "—")}</div>
+          </td>
+          <td>
+            <strong>${escapeHtml(v.localite)}</strong>
+            <div class="muted small-text mono">${v.lat}, ${v.lon}</div>
+          </td>
+          <td>
+            ${escapeHtml(v.zone_tarifaire)}
+            <div class="muted small-text mono">${v.dist_evs_km} km de l'usine</div>
+          </td>
+          <td class="mono"><strong>${v.tonnage} t</strong></td>
+          <td>
+            <span class="tag tag-tarif">${prixChauf}</span>
+            <div class="muted small-text">Réf: ${refMontant}</div>
+          </td>
+          <td>
+            <strong>${escapeHtml(chauffeur)}</strong>
+            <div class="muted small-text mono">${escapeHtml(v.chauffeur_plaque || "—")} • ${escapeHtml(v.chauffeur_tel || "—")}</div>
+          </td>
           <td>
             ${
               canWrite()
@@ -1434,6 +1453,8 @@ function renderVentesView() {
           </td>
           <td>
             <div class="action-links">
+              <button class="tbl-btn" onclick="openFicheModal(${v.id})">📄 Fiche</button>
+              ${canWrite() ? `<button class="tbl-btn" onclick="openEditVenteModal(${v.id})">Éditer</button>` : ""}
               <button class="tbl-btn" onclick="focusVenteOnMap(${v.lat}, ${v.lon})">Carte</button>
               ${canWrite() ? `<button class="tbl-btn danger" onclick="deleteVente(${v.id})">Suppr.</button>` : ""}
             </div>
@@ -1446,10 +1467,15 @@ function renderVentesView() {
 function openVenteModal(sim) {
   STATE.simLastResult = sim;
   document.getElementById("vente-form").reset();
-  document.getElementById("v-produit").value = "Transport marchandise";
+  document.getElementById("v-id").value = "";
+  document.getElementById("vente-modal-title").textContent = "Enregistrer une Livraison & Générer la Fiche";
+  document.getElementById("btn-save-vente").textContent = "Enregistrer & Générer Fiche";
+  document.getElementById("v-produit").value = "Biofertilisant / Amendement EVS";
   document.getElementById("v-localite").value = sim.matched_point
     ? sim.matched_point.LOCALITE
     : `${sim.departement} (${sim.region})`;
+  document.getElementById("v-tonnage").value = sim.tonnage;
+  document.getElementById("v-prix-chauffeur").value = sim.cout_total_mid || sim.cout_total_min || "";
 
   const totalStr =
     sim.cout_total_min === sim.cout_total_max
@@ -1457,44 +1483,138 @@ function openVenteModal(sim) {
       : `${Math.round(sim.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(sim.cout_total_max)}`;
 
   document.getElementById("vente-sim-summary").innerHTML = `
-    <div class="small-text"><strong>Destination :</strong> ${escapeHtml(sim.region)} / ${escapeHtml(sim.departement)} • Zone ${escapeHtml(sim.zone_tarifaire)}</div>
-    <div class="small-text"><strong>Tonnage :</strong> ${sim.tonnage} t • <strong>Distance EVS :</strong> ${sim.dist_evs_km} km</div>
-    <div class="small-text"><strong>Montant estimé :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
+    <div class="small-text"><strong>Destination :</strong> ${escapeHtml(sim.region)} / ${escapeHtml(sim.departement)} • Zone <strong>${escapeHtml(sim.zone_tarifaire)}</strong></div>
+    <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${sim.lat}, Lon ${sim.lon} • <strong>Distance Usine EVS :</strong> ${sim.dist_evs_km} km</div>
+    <div class="small-text"><strong>Tarif zone de référence (${sim.tonnage} t) :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
   `;
   document.getElementById("vente-modal").classList.remove("hidden");
 }
+
+window.openEditVenteModal = function (venteId) {
+  const v = STATE.ventes.find((item) => item.id === venteId);
+  if (!v) return;
+  document.getElementById("vente-form").reset();
+  document.getElementById("v-id").value = v.id;
+  document.getElementById("vente-modal-title").textContent = `Modifier la Fiche ${v.numero_fiche}`;
+  document.getElementById("btn-save-vente").textContent = "Mettre à jour la Fiche";
+  document.getElementById("v-client").value = v.client_nom || "";
+  document.getElementById("v-client-contact").value = v.client_contact || "";
+  document.getElementById("v-produit").value = v.produit || "";
+  document.getElementById("v-localite").value = v.localite || "";
+  document.getElementById("v-tonnage").value = v.tonnage || 1;
+  document.getElementById("v-prix-chauffeur").value = v.prix_chauffeur != null ? v.prix_chauffeur : "";
+  document.getElementById("v-chauffeur-nom").value = v.chauffeur_nom || "";
+  document.getElementById("v-chauffeur-prenom").value = v.chauffeur_prenom || "";
+  document.getElementById("v-chauffeur-tel").value = v.chauffeur_tel || "";
+  document.getElementById("v-chauffeur-plaque").value = v.chauffeur_plaque || "";
+  document.getElementById("v-statut").value = v.statut || "Confirmée";
+  document.getElementById("v-notes").value = v.notes || "";
+
+  document.getElementById("vente-sim-summary").innerHTML = `
+    <div class="small-text"><strong>${escapeHtml(v.numero_fiche)}</strong> • ${escapeHtml(v.region)} / ${escapeHtml(v.departement)} • Zone <strong>${escapeHtml(v.zone_tarifaire)}</strong></div>
+    <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${v.lat}, Lon ${v.lon} • <strong>Distance Usine EVS :</strong> ${v.dist_evs_km} km</div>
+  `;
+  document.getElementById("vente-modal").classList.remove("hidden");
+};
 
 function closeVenteModal() {
   document.getElementById("vente-modal").classList.add("hidden");
 }
 
+window.openFicheModal = function (venteId) {
+  const v = STATE.ventes.find((item) => item.id === venteId);
+  if (!v) return;
+  document.getElementById("fiche-modal-title").textContent = `Fiche de Livraison ${v.numero_fiche}`;
+  document.getElementById("btn-print-fiche").href = `/ventes/${v.id}/fiche`;
+
+  const prixChauf = v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Non renseigné";
+  const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non renseigné";
+  document.getElementById("fiche-modal-body").innerHTML = `
+    <div class="sim-hero">
+      <div class="sim-hero-label">${escapeHtml(v.numero_fiche)} • ${escapeHtml(v.statut)} • Émise le ${escapeHtml(v.date_creation)}</div>
+      <div class="sim-hero-price">${prixChauf}</div>
+      <div class="sim-hero-sub">Prix discuté avec le chauffeur • Tonnage : <strong>${v.tonnage} t</strong></div>
+    </div>
+
+    <div class="fiche-grid">
+      <div class="sim-box">
+        <div class="sim-box-title">Lieu de livraison &amp; Distance</div>
+        <div class="small-text"><strong>Lieu :</strong> ${escapeHtml(v.localite)} (${escapeHtml(v.departement)} / ${escapeHtml(v.region)})</div>
+        <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${v.lat}, Lon ${v.lon}</div>
+        <div class="small-text mono"><strong>UTM 28N :</strong> ${v.utm_x}, ${v.utm_y}</div>
+        <div class="small-text"><strong>Distance / Usine EVS :</strong> <span class="mono">${v.dist_evs_km} km</span></div>
+        <div class="small-text"><strong>Zone tarifaire :</strong> ${escapeHtml(v.zone_tarifaire)}</div>
+      </div>
+
+      <div class="sim-box">
+        <div class="sim-box-title">Chauffeur &amp; Camion</div>
+        <div class="small-text"><strong>Nom :</strong> ${escapeHtml(v.chauffeur_nom || "—")}</div>
+        <div class="small-text"><strong>Prénom :</strong> ${escapeHtml(v.chauffeur_prenom || "—")}</div>
+        <div class="small-text"><strong>Téléphone :</strong> <span class="mono">${escapeHtml(v.chauffeur_tel || "—")}</span></div>
+        <div class="small-text"><strong>Numéro de plaque :</strong> <span class="mono">${escapeHtml(v.chauffeur_plaque || "—")}</span></div>
+        <div class="small-text"><strong>Chauffeur complet :</strong> ${escapeHtml(chauffeur)}</div>
+      </div>
+
+      <div class="sim-box" style="grid-column: 1 / -1;">
+        <div class="sim-box-title">Commanditaire (Entreprise / Personne)</div>
+        <div class="small-text"><strong>Émetteur commande :</strong> ${escapeHtml(v.client_nom)}</div>
+        <div class="small-text"><strong>Contact :</strong> ${escapeHtml(v.client_contact || "—")}</div>
+        <div class="small-text"><strong>Produit :</strong> ${escapeHtml(v.produit)}</div>
+        <div class="small-text"><strong>Notes :</strong> ${escapeHtml(v.notes || "—")}</div>
+      </div>
+    </div>
+  `;
+  document.getElementById("fiche-modal").classList.remove("hidden");
+};
+
+function closeFicheModal() {
+  document.getElementById("fiche-modal").classList.add("hidden");
+}
+
 async function handleSaveVente(e) {
   e.preventDefault();
-  const sim = STATE.simLastResult;
-  if (!sim) return;
-
+  const editId = document.getElementById("v-id").value;
   const payload = {
     client_nom: document.getElementById("v-client").value.trim(),
+    client_contact: document.getElementById("v-client-contact").value.trim(),
     produit: document.getElementById("v-produit").value.trim(),
     statut: document.getElementById("v-statut").value,
     localite: document.getElementById("v-localite").value.trim(),
+    tonnage: Number(document.getElementById("v-tonnage").value),
+    prix_chauffeur: document.getElementById("v-prix-chauffeur").value,
+    chauffeur_nom: document.getElementById("v-chauffeur-nom").value.trim(),
+    chauffeur_prenom: document.getElementById("v-chauffeur-prenom").value.trim(),
+    chauffeur_tel: document.getElementById("v-chauffeur-tel").value.trim(),
+    chauffeur_plaque: document.getElementById("v-chauffeur-plaque").value.trim(),
     notes: document.getElementById("v-notes").value.trim(),
-    tonnage: sim.tonnage,
-    lon: sim.lon,
-    lat: sim.lat,
-    point_id: sim.matched_point ? sim.matched_point.id : null,
   };
 
   try {
-    const created = await apiJson("/api/ventes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    let saved;
+    if (editId) {
+      saved = await apiJson(`/api/ventes/${editId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      toast(`Fiche ${saved.numero_fiche} mise à jour.`);
+    } else {
+      const sim = STATE.simLastResult;
+      if (!sim) return;
+      payload.lon = sim.lon;
+      payload.lat = sim.lat;
+      payload.point_id = sim.matched_point ? sim.matched_point.id : null;
+      saved = await apiJson("/api/ventes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      toast(`Fiche ${saved.numero_fiche} générée (${saved.client_nom}).`);
+    }
     closeVenteModal();
-    toast(`Vente #${created.id} enregistrée (${created.client_nom}).`);
     await loadVentes();
     refreshAnalytics();
+    openFicheModal(saved.id);
   } catch (err) {
     toast(err.message, true);
   }
