@@ -20,6 +20,11 @@ const STATE = {
 
 const SENEGAL_CENTER = [14.48, -14.6];
 const SENEGAL_ZOOM = 7;
+const SIM_EMPTY_HTML = `
+  <div class="sim-empty">
+    Sélectionnez une localité ou cliquez sur la carte du Sénégal pour obtenir un devis logistique et l'analyse territoriale complète.
+  </div>
+`;
 
 // Palettes thématiques
 const ZONE_COLORS = {
@@ -203,6 +208,8 @@ function initMap() {
       toast(`Coordonnées capturées : ${lat}, ${lon}`);
       return;
     }
+    const sel = document.getElementById("sim-point-select");
+    if (sel) sel.value = "";
     runSimulation({ lon, lat });
   });
 
@@ -212,12 +219,15 @@ function initMap() {
 function updateBannerMode(isPicking) {
   const banner = document.getElementById("map-mode-banner");
   const txt = document.getElementById("map-mode-text");
+  const clearBtn = document.getElementById("btn-clear-sim");
   if (isPicking) {
     banner.classList.add("picking");
     txt.textContent = "Mode sélection : cliquez sur la carte pour placer le nouveau point de livraison";
+    clearBtn?.classList.add("hidden");
   } else {
     banner.classList.remove("picking");
     txt.textContent = "Cliquez n'importe où sur la carte pour simuler un tarif de livraison depuis le Site EVS";
+    clearBtn?.classList.toggle("hidden", !STATE.simLastTarget);
   }
 }
 
@@ -360,8 +370,30 @@ function bindUIEvents() {
   // Simulateur
   document.getElementById("sim-point-select").addEventListener("change", (e) => {
     const pid = e.target.value;
-    if (!pid) return;
+    if (!pid) {
+      clearSimulationSelection();
+      return;
+    }
     runSimulation({ point_id: Number(pid) });
+  });
+
+  document.getElementById("btn-clear-sim")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    clearSimulationSelection(true);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (document.querySelector(".modal:not(.hidden)")) return;
+    if (STATE.pickModeForForm) {
+      STATE.pickModeForForm = false;
+      updateBannerMode(false);
+      toast("Placement du point annulé.");
+      return;
+    }
+    if (STATE.simLastTarget) {
+      clearSimulationSelection(true);
+    }
   });
 
   document.getElementById("sim-tonnage").addEventListener("input", () => {
@@ -875,8 +907,29 @@ async function runSimulation(target, flyIfPoint = true) {
     STATE.simLastResult = res;
     renderSimulationResult(res);
     drawSimulationOverlay(res, flyIfPoint && target.point_id != null);
+    if (!STATE.pickModeForForm) {
+      document.getElementById("btn-clear-sim")?.classList.remove("hidden");
+    }
   } catch (err) {
     toast(`Simulation impossible : ${err.message}`, true);
+  }
+}
+
+function clearSimulationSelection(showToastMsg = false) {
+  STATE.simOverlayGroup?.clearLayers();
+  STATE.simLastTarget = null;
+  STATE.simLastResult = null;
+  STATE.map?.closePopup();
+
+  const sel = document.getElementById("sim-point-select");
+  if (sel) sel.value = "";
+
+  const box = document.getElementById("sim-result");
+  if (box) box.innerHTML = SIM_EMPTY_HTML;
+
+  document.getElementById("btn-clear-sim")?.classList.add("hidden");
+  if (showToastMsg) {
+    toast("Sélection annulée.");
   }
 }
 
@@ -999,9 +1052,11 @@ function renderSimulationResult(r) {
 
     ${saleBtn}
     ${createBtn}
+    <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-sim-clear">✕ Annuler la sélection</button>
   `;
 
   document.getElementById("btn-sim-to-vente")?.addEventListener("click", () => openVenteModal(r));
+  document.getElementById("btn-sim-clear")?.addEventListener("click", () => clearSimulationSelection(true));
 
   const saveBtn = document.getElementById("btn-sim-to-point");
   if (saveBtn) {
