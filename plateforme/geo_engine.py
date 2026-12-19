@@ -830,7 +830,7 @@ class GeoPlatformEngine:
         }
 
     # ---------------- AUTHENTIFICATION & UTILISATEURS ----------------
-    TRANSPORT_ALLOWED_ROLES = ("super_admin", "transport_manager", "directeur", "transport_viewer")
+    TRANSPORT_ALLOWED_ROLES = ("super_admin", "transport_manager", "finance", "directeur", "transport_viewer")
 
     def authenticate_user(self, email: str, password: str) -> dict[str, Any] | None:
         """Vérifie les identifiants et s'assure que le rôle appartient au domaine Transport (ou super_admin)."""

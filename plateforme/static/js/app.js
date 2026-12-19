@@ -1738,6 +1738,7 @@ async function loadUsers() {
     const roleLabels = {
       super_admin: "Super Admin (2 portails)",
       transport_manager: "Resp. Transport",
+      finance: "Resp. Finance (Carte & Fiches)",
       directeur: "Directeur Général (Lecture seule)",
       transport_viewer: "Consultation Transport",
       rse_manager: "Resp. RSE",
