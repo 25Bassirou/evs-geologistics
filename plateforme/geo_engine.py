@@ -932,33 +932,69 @@ class GeoPlatformEngine:
                 )
                 return dict(cur.fetchone())
 
+    ALL_VALID_ROLES = (
+        "super_admin",
+        "transport_manager",
+        "finance",
+        "directeur",
+        "transport_viewer",
+        "rse_manager",
+        "viewer",
+    )
+
     def update_user(self, user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-        """Met à jour un compte utilisateur (statut, rôle, nom, mot de passe)."""
+        """Met à jour un compte utilisateur (email, nom, rôle, statut, mot de passe)."""
         with get_conn(dict_cursor=True) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT * FROM utilisateurs WHERE id = %s;", (user_id,))
                 existing = cur.fetchone()
                 if not existing:
                     raise KeyError(f"Utilisateur #{user_id} introuvable")
-                full_name = str(payload.get("full_name") or existing["full_name"]).strip()
-                role = str(payload.get("role") or existing["role"]).strip()
+
+                if "email" in payload:
+                    email_clean = str(payload.get("email") or "").strip().lower()
+                    if not email_clean or "@" not in email_clean:
+                        raise ValueError("Adresse email invalide.")
+                    cur.execute(
+                        "SELECT id FROM utilisateurs WHERE LOWER(email) = %s AND id != %s;",
+                        (email_clean, user_id),
+                    )
+                    if cur.fetchone():
+                        raise ValueError("Un autre compte utilise déjà cet email.")
+                else:
+                    email_clean = existing["email"]
+
+                if "full_name" in payload:
+                    full_name = str(payload.get("full_name") or "").strip()
+                    if not full_name:
+                        raise ValueError("Le nom complet est requis.")
+                else:
+                    full_name = existing["full_name"]
+
+                if "role" in payload:
+                    role = str(payload.get("role") or "").strip()
+                    if role not in self.ALL_VALID_ROLES:
+                        raise ValueError("Rôle utilisateur invalide.")
+                else:
+                    role = existing["role"]
+
                 is_active = bool(payload["is_active"]) if "is_active" in payload else existing["is_active"]
                 new_pwd = payload.get("password")
-                if new_pwd:
+                if new_pwd is not None and str(new_pwd) != "":
                     if len(str(new_pwd)) < 6:
                         raise ValueError("Le mot de passe doit contenir au moins 6 caractères.")
                     cur.execute(
                         """
                         UPDATE utilisateurs
-                        SET full_name=%s, role=%s, is_active=%s, password_hash=%s
+                        SET email=%s, full_name=%s, role=%s, is_active=%s, password_hash=%s
                         WHERE id=%s;
                         """,
-                        (full_name, role, is_active, generate_password_hash(str(new_pwd)), user_id),
+                        (email_clean, full_name, role, is_active, generate_password_hash(str(new_pwd)), user_id),
                     )
                 else:
                     cur.execute(
-                        "UPDATE utilisateurs SET full_name=%s, role=%s, is_active=%s WHERE id=%s;",
-                        (full_name, role, is_active, user_id),
+                        "UPDATE utilisateurs SET email=%s, full_name=%s, role=%s, is_active=%s WHERE id=%s;",
+                        (email_clean, full_name, role, is_active, user_id),
                     )
                 cur.execute(
                     """

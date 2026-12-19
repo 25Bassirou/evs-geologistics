@@ -629,7 +629,12 @@
         <button class="icon-btn" id="btn-close-users-modal">✕</button>
       </div>
       <div class="modal-body">
+        <div class="users-form-bar">
+          <span class="small-text muted" id="user-form-mode">Créer un nouveau compte utilisateur</span>
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="btn-cancel-user-edit">Annuler la modification</button>
+        </div>
         <form id="user-create-form" class="users-create-grid">
+          <input type="hidden" id="u-id" />
           <input type="text" id="u-fullname" class="input" required placeholder="Nom complet (Ex: Moussa Ndiaye)" />
           <input type="email" id="u-email" class="input" required placeholder="Email (@elephantvert.sn)" />
           <select id="u-role" class="select">
@@ -637,10 +642,10 @@
             <option value="finance">Responsable Finance (Carte &amp; Fiches)</option>
             <option value="directeur">Directeur Général (Visualisation)</option>
             <option value="transport_viewer">Consultation Transport (Lecture seule)</option>
-            <option value="super_admin">Super Administrateur (2 portails)</option>
+            <option value="super_admin">Super Administrateur / Gestionnaire SIG</option>
           </select>
           <input type="password" id="u-password" class="input" required minlength="6" placeholder="Mot de passe (min 6 car.)" />
-          <button type="submit" class="btn btn-primary btn-sm">+ Créer</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="u-submit-btn">+ Créer</button>
         </form>
         <div class="table-scroll" style="max-height: 290px;">
           <table class="data-table">

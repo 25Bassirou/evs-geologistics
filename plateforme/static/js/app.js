@@ -13,6 +13,7 @@ const STATE = {
   simLastTarget: null, // { lon, lat, point_id }
   simLastResult: null,
   ventes: [],
+  users: [],
   pickModeForForm: false,
   polygonOpacity: 0.35,
   charts: {},
@@ -466,8 +467,10 @@ function bindUIEvents() {
     usersBtn.addEventListener("click", openUsersModal);
   }
   document.getElementById("btn-close-users-modal").addEventListener("click", () => {
+    resetUserForm();
     document.getElementById("users-modal").classList.add("hidden");
   });
+  document.getElementById("btn-cancel-user-edit")?.addEventListener("click", resetUserForm);
   document.getElementById("user-create-form").addEventListener("submit", handleCreateUser);
 }
 
@@ -1727,7 +1730,24 @@ window.focusVenteOnMap = function (lat, lon) {
 };
 
 // ---------------- GESTION DES UTILISATEURS ----------------
+function resetUserForm() {
+  document.getElementById("user-create-form")?.reset();
+  const uid = document.getElementById("u-id");
+  if (uid) uid.value = "";
+  const pwd = document.getElementById("u-password");
+  if (pwd) {
+    pwd.required = true;
+    pwd.placeholder = "Mot de passe (min 6 car.)";
+  }
+  const mode = document.getElementById("user-form-mode");
+  if (mode) mode.textContent = "Créer un nouveau compte utilisateur";
+  const sub = document.getElementById("u-submit-btn");
+  if (sub) sub.textContent = "+ Créer";
+  document.getElementById("btn-cancel-user-edit")?.classList.add("hidden");
+}
+
 async function openUsersModal() {
+  resetUserForm();
   document.getElementById("users-modal").classList.remove("hidden");
   await loadUsers();
 }
@@ -1735,8 +1755,9 @@ async function openUsersModal() {
 async function loadUsers() {
   try {
     const users = await apiJson("/api/users");
+    STATE.users = users;
     const roleLabels = {
-      super_admin: "Super Admin (2 portails)",
+      super_admin: "Super Admin / SIG (2 portails)",
       transport_manager: "Resp. Transport",
       finance: "Resp. Finance (Carte & Fiches)",
       directeur: "Directeur Général (Lecture seule)",
@@ -1755,6 +1776,7 @@ async function loadUsers() {
         <td class="mono small-text">${escapeHtml(u.last_login || "Jamais")}</td>
         <td>
           <div class="action-links">
+            <button class="tbl-btn" onclick="editUser(${u.id})">Modifier</button>
             <button class="tbl-btn" onclick="toggleUserActive(${u.id}, ${!u.is_active})">${u.is_active ? "Désactiver" : "Activer"}</button>
             <button class="tbl-btn danger" onclick="deleteUser(${u.id})">Suppr.</button>
           </div>
@@ -1767,20 +1789,78 @@ async function loadUsers() {
   }
 }
 
+window.editUser = function (userId) {
+  const u = (STATE.users || []).find((item) => item.id === userId);
+  if (!u) return;
+
+  document.getElementById("u-id").value = String(u.id);
+  document.getElementById("u-fullname").value = u.full_name || "";
+  document.getElementById("u-email").value = u.email || "";
+
+  const roleSel = document.getElementById("u-role");
+  if (![...roleSel.options].some((opt) => opt.value === u.role)) {
+    const extraOpt = document.createElement("option");
+    extraOpt.value = u.role;
+    extraOpt.textContent = u.role;
+    roleSel.appendChild(extraOpt);
+  }
+  roleSel.value = u.role;
+
+  const pwd = document.getElementById("u-password");
+  pwd.value = "";
+  pwd.required = false;
+  pwd.placeholder = "Nouveau mot de passe (optionnel)";
+
+  document.getElementById("user-form-mode").textContent = `Modification des identifiants : ${u.email}`;
+  document.getElementById("u-submit-btn").textContent = "Enregistrer";
+  document.getElementById("btn-cancel-user-edit")?.classList.remove("hidden");
+  document.getElementById("u-fullname").focus();
+};
+
 async function handleCreateUser(e) {
   e.preventDefault();
+  const editId = document.getElementById("u-id")?.value;
+  const full_name = document.getElementById("u-fullname").value.trim();
+  const email = document.getElementById("u-email").value.trim();
+  const role = document.getElementById("u-role").value;
+  const password = document.getElementById("u-password").value;
+
   try {
+    if (editId) {
+      const payload = { full_name, email, role };
+      if (password) {
+        payload.password = password;
+      }
+      const updated = await apiJson(`/api/users/${editId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (window.CURRENT_USER && Number(window.CURRENT_USER.id) === Number(updated.id)) {
+        window.CURRENT_USER = {
+          id: updated.id,
+          email: updated.email,
+          full_name: updated.full_name,
+          role: updated.role,
+        };
+        const pill = document.querySelector(".user-pill");
+        if (pill) {
+          pill.textContent = updated.full_name;
+          pill.title = `${updated.email} (${updated.role})`;
+        }
+      }
+      resetUserForm();
+      toast(`Identifiants mis à jour : ${updated.email}`);
+      await loadUsers();
+      return;
+    }
+
     const created = await apiJson("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        full_name: document.getElementById("u-fullname").value.trim(),
-        email: document.getElementById("u-email").value.trim(),
-        role: document.getElementById("u-role").value,
-        password: document.getElementById("u-password").value,
-      }),
+      body: JSON.stringify({ full_name, email, role, password }),
     });
-    document.getElementById("user-create-form").reset();
+    resetUserForm();
     toast(`Compte créé : ${created.email}`);
     await loadUsers();
   } catch (err) {

@@ -411,12 +411,23 @@ def api_create_user():
         return jsonify({"error": str(exc)}), 400
 
 
-@app.route("/api/users/<int:user_id>", methods=["PATCH"])
+@app.route("/api/users/<int:user_id>", methods=["PATCH", "PUT"])
 @api_admin_required
 def api_update_user(user_id: int):
     payload = request.get_json(silent=True) or {}
+    current = _current_user()
+    if current and int(current["id"]) == user_id and payload.get("is_active") is False:
+        return jsonify({"error": "Impossible de désactiver votre propre compte connecté."}), 400
     try:
-        return jsonify(engine.update_user(user_id, payload))
+        updated = engine.update_user(user_id, payload)
+        if current and int(current["id"]) == user_id:
+            session["user"] = {
+                "id": updated["id"],
+                "email": updated["email"],
+                "full_name": updated["full_name"],
+                "role": updated["role"],
+            }
+        return jsonify(updated)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
     except ValueError as exc:
