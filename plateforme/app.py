@@ -266,9 +266,9 @@ def api_create_point():
 
 
 @app.route("/api/points/<int:point_id>", methods=["PUT"])
-@api_write_required
+@api_admin_required
 def api_update_point(point_id: int):
-    """Met à jour un point de livraison existant."""
+    """Met à jour un point de livraison existant (réservé au Super Administrateur)."""
     payload = request.get_json(silent=True) or {}
     try:
         updated = engine.update_point(point_id, payload)
@@ -280,18 +280,18 @@ def api_update_point(point_id: int):
 
 
 @app.route("/api/points/<int:point_id>", methods=["DELETE"])
-@api_write_required
+@api_admin_required
 def api_delete_point(point_id: int):
-    """Supprime un point de livraison."""
+    """Supprime un point de livraison (réservé au Super Administrateur)."""
     if not engine.delete_point(point_id):
         return jsonify({"error": f"Point #{point_id} introuvable"}), 404
     return jsonify({"deleted": point_id})
 
 
 @app.route("/api/points/reset", methods=["POST"])
-@api_write_required
+@api_admin_required
 def api_reset_points():
-    """Restaure les 98 points de livraison d'origine."""
+    """Restaure les 98 points de livraison d'origine (réservé au Super Administrateur)."""
     count = engine.reset_points_store()
     return jsonify({"reset": True, "count": count})
 

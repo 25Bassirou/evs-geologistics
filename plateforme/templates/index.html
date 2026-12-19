@@ -373,7 +373,7 @@
           <button class="btn btn-primary btn-sm" id="btn-table-add">+ Ajouter un point</button>
           <a class="btn btn-ghost btn-sm" href="/api/points/export/geojson">Export GeoJSON</a>
           <a class="btn btn-ghost btn-sm" href="/api/points/export/csv">Export CSV</a>
-          <button class="btn btn-danger-ghost btn-sm" id="btn-reset-points">Réinitialiser (98)</button>
+          <button class="btn btn-danger-ghost btn-sm{% if not user or user.role != 'super_admin' %} hidden{% endif %}" id="btn-reset-points">Réinitialiser (98)</button>
         </div>
       </div>
 

@@ -55,6 +55,10 @@ function canWrite() {
   return role === "super_admin" || role === "transport_manager";
 }
 
+function isSuperAdmin() {
+  return (window.CURRENT_USER?.role || "") === "super_admin";
+}
+
 function fmtFCFA(n) {
   return `${Math.round(Number(n) || 0).toLocaleString("fr-FR")} FCFA`;
 }
@@ -270,8 +274,10 @@ function bindUIEvents() {
   const resetBtn = document.getElementById("btn-reset-points");
   if (!canWrite()) {
     tblAddBtn?.classList.add("hidden");
-    resetBtn?.classList.add("hidden");
     document.getElementById("btn-new-vente-from-tab")?.classList.add("hidden");
+  }
+  if (!isSuperAdmin()) {
+    resetBtn?.classList.add("hidden");
   }
   tblAddBtn?.addEventListener("click", () => openPointModal());
 
@@ -808,7 +814,7 @@ function renderPointsLayer() {
             <strong>Concentration :</strong> ${escapeHtml(p.concentration)}
           </div>
           <div class="popup-actions">
-            ${canWrite() ? `<button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>` : ""}
+            ${isSuperAdmin() ? `<button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>` : ""}
           </div>
         </div>
       `;
@@ -1306,7 +1312,7 @@ function renderPointsTable() {
         <td>
           <div class="action-links">
             <button class="tbl-btn" onclick="focusPointOnMap(${p.id})">Carte</button>
-            ${canWrite() ? `<button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
+            ${isSuperAdmin() ? `<button class="tbl-btn" onclick="openPointModal(${p.id})">Éditer</button>
             <button class="tbl-btn danger" onclick="deletePoint(${p.id})">Suppr.</button>` : ""}
           </div>
         </td>
@@ -1325,6 +1331,14 @@ window.focusPointOnMap = function (pointId) {
 };
 
 window.openPointModal = function (pointId = null, prefill = null) {
+  if (pointId && !isSuperAdmin()) {
+    toast("Modification de la table attributaire réservée au Super Administrateur.", true);
+    return;
+  }
+  if (!pointId && !canWrite()) {
+    toast("Accès en lecture seule : ajout non autorisé.", true);
+    return;
+  }
   const modal = document.getElementById("point-modal");
   const title = document.getElementById("modal-title");
   document.getElementById("point-form").reset();
@@ -1402,6 +1416,10 @@ async function handleSavePoint(e) {
 }
 
 window.deletePoint = async function (pointId) {
+  if (!isSuperAdmin()) {
+    toast("Suppression des points réservée au Super Administrateur.", true);
+    return;
+  }
   const pt = STATE.pointsRaw.find((p) => p.id === pointId);
   if (!confirm(`Supprimer le point "${pt ? pt.LOCALITE : pointId}" ?`)) return;
   try {
