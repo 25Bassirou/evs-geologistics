@@ -510,6 +510,11 @@ class GeoPlatformEngine:
                COALESCE(chauffeur_prenom, '') AS chauffeur_prenom,
                COALESCE(chauffeur_tel, '') AS chauffeur_tel,
                COALESCE(chauffeur_plaque, '') AS chauffeur_plaque,
+               pesage_entree,
+               pesage_sortie,
+               COALESCE(date_chargement, '') AS date_chargement,
+               COALESCE(heure_entree, '') AS heure_entree,
+               COALESCE(heure_sortie, '') AS heure_sortie,
                statut,
                COALESCE(notes, '') AS notes,
                ROUND(ST_X(ST_Transform(geom, 4326))::numeric, 6)::double precision AS lon,
@@ -542,6 +547,13 @@ class GeoPlatformEngine:
             return None
         return max(0, int(round(float(str(val).replace(" ", "")))))
 
+    @staticmethod
+    def _parse_optional_float(val: Any) -> float | None:
+        if val is None or str(val).strip() == "":
+            return None
+        cleaned = str(val).replace(" ", "").replace(",", ".")
+        return max(0.0, round(float(cleaned), 2))
+
     def create_vente(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Enregistre une livraison/commande et génère sa fiche complète."""
         client_nom = str(payload.get("client_nom") or "").strip()
@@ -570,6 +582,11 @@ class GeoPlatformEngine:
         chauffeur_prenom = str(payload.get("chauffeur_prenom") or "").strip()
         chauffeur_tel = str(payload.get("chauffeur_tel") or "").strip()
         chauffeur_plaque = str(payload.get("chauffeur_plaque") or "").strip().upper()
+        pesage_entree = self._parse_optional_float(payload.get("pesage_entree"))
+        pesage_sortie = self._parse_optional_float(payload.get("pesage_sortie"))
+        date_chargement = str(payload.get("date_chargement") or "").strip()
+        heure_entree = str(payload.get("heure_entree") or "").strip()
+        heure_sortie = str(payload.get("heure_sortie") or "").strip()
 
         with get_conn(dict_cursor=True) as conn:
             with conn.cursor() as cur:
@@ -580,9 +597,10 @@ class GeoPlatformEngine:
                          zone_tarifaire, dist_evs_km, tarif_unitaire_min, tarif_unitaire_max,
                          cout_total_min, cout_total_max, prix_chauffeur,
                          chauffeur_nom, chauffeur_prenom, chauffeur_tel, chauffeur_plaque,
+                         pesage_entree, pesage_sortie, date_chargement, heure_entree, heure_sortie,
                          statut, notes, geom)
                     VALUES
-                        (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                          ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), 4326), 32628))
                     RETURNING id;
                     """,
@@ -606,6 +624,11 @@ class GeoPlatformEngine:
                         chauffeur_prenom,
                         chauffeur_tel,
                         chauffeur_plaque,
+                        pesage_entree,
+                        pesage_sortie,
+                        date_chargement,
+                        heure_entree,
+                        heure_sortie,
                         statut,
                         notes,
                         sim["lon"],
@@ -640,6 +663,19 @@ class GeoPlatformEngine:
             if "prix_chauffeur" in payload
             else existing["prix_chauffeur"]
         )
+        pesage_entree = (
+            self._parse_optional_float(payload.get("pesage_entree"))
+            if "pesage_entree" in payload
+            else existing.get("pesage_entree")
+        )
+        pesage_sortie = (
+            self._parse_optional_float(payload.get("pesage_sortie"))
+            if "pesage_sortie" in payload
+            else existing.get("pesage_sortie")
+        )
+        date_chargement = str(payload.get("date_chargement") if payload.get("date_chargement") is not None else existing.get("date_chargement", "")).strip()
+        heure_entree = str(payload.get("heure_entree") if payload.get("heure_entree") is not None else existing.get("heure_entree", "")).strip()
+        heure_sortie = str(payload.get("heure_sortie") if payload.get("heure_sortie") is not None else existing.get("heure_sortie", "")).strip()
 
         tonnage = max(0.1, float(payload.get("tonnage") if payload.get("tonnage") is not None else existing["tonnage"]))
         cout_total_min = round(existing["tarif_unitaire_min"] * tonnage)
@@ -654,6 +690,7 @@ class GeoPlatformEngine:
                         cout_total_min=%s, cout_total_max=%s,
                         localite=%s, prix_chauffeur=%s,
                         chauffeur_nom=%s, chauffeur_prenom=%s, chauffeur_tel=%s, chauffeur_plaque=%s,
+                        pesage_entree=%s, pesage_sortie=%s, date_chargement=%s, heure_entree=%s, heure_sortie=%s,
                         statut=%s, notes=%s
                     WHERE id=%s;
                     """,
@@ -662,6 +699,7 @@ class GeoPlatformEngine:
                         cout_total_min, cout_total_max,
                         localite, prix_chauffeur,
                         chauffeur_nom, chauffeur_prenom, chauffeur_tel, chauffeur_plaque,
+                        pesage_entree, pesage_sortie, date_chargement, heure_entree, heure_sortie,
                         statut, notes, vente_id,
                     ),
                 )
@@ -693,6 +731,7 @@ class GeoPlatformEngine:
             "localite", "departement", "region", "zone_tarifaire", "dist_evs_km",
             "tarif_unitaire_min", "tarif_unitaire_max", "cout_total_min", "cout_total_max",
             "prix_chauffeur", "chauffeur_nom", "chauffeur_prenom", "chauffeur_tel", "chauffeur_plaque",
+            "pesage_entree", "pesage_sortie", "date_chargement", "heure_entree", "heure_sortie",
             "statut", "notes", "lon", "lat", "utm_x", "utm_y",
         ]
         writer = csv.DictWriter(buf, fieldnames=fieldnames, delimiter=";", extrasaction="ignore")

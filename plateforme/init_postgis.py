@@ -196,6 +196,11 @@ CREATE TABLE IF NOT EXISTS ventes_livraisons (
     chauffeur_prenom TEXT,
     chauffeur_tel TEXT,
     chauffeur_plaque TEXT,
+    pesage_entree DOUBLE PRECISION,
+    pesage_sortie DOUBLE PRECISION,
+    date_chargement TEXT,
+    heure_entree TEXT,
+    heure_sortie TEXT,
     statut TEXT NOT NULL DEFAULT 'Devis',
     notes TEXT,
     geom geometry(Point, 32628)
@@ -208,6 +213,11 @@ ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_nom TEXT;
 ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_prenom TEXT;
 ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_tel TEXT;
 ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS chauffeur_plaque TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS pesage_entree DOUBLE PRECISION;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS pesage_sortie DOUBLE PRECISION;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS date_chargement TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS heure_entree TEXT;
+ALTER TABLE ventes_livraisons ADD COLUMN IF NOT EXISTS heure_sortie TEXT;
 UPDATE ventes_livraisons SET numero_fiche = 'EVS-LIV-' || LPAD(id::text, 4, '0') WHERE numero_fiche IS NULL;
 
 CREATE TABLE IF NOT EXISTS utilisateurs (

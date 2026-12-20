@@ -292,6 +292,43 @@
       </div>
     </section>
 
+    <section class="section">
+      <div class="section-title">4. Pesage Camion &amp; Horaires de Chargement</div>
+      <div class="grid">
+        <div class="field">
+          <div class="field-label">Pesage camion à l'entrée</div>
+          <div class="field-val mono">
+            {% if fiche.pesage_entree is not none %}
+              {{ "{:,.2f}".format(fiche.pesage_entree).rstrip('0').rstrip('.').replace(",", " ") }} kg
+            {% else %}
+              Non renseigné
+            {% endif %}
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-label">Pesage sortie (après chargement)</div>
+          <div class="field-val mono">
+            {% if fiche.pesage_sortie is not none %}
+              {{ "{:,.2f}".format(fiche.pesage_sortie).rstrip('0').rstrip('.').replace(",", " ") }} kg
+              {% if fiche.pesage_entree is not none %}
+                (Net : {{ "{:,.2f}".format(fiche.pesage_sortie - fiche.pesage_entree).rstrip('0').rstrip('.').replace(",", " ") }} kg)
+              {% endif %}
+            {% else %}
+              Non renseigné
+            {% endif %}
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-label">Date de chargement du camion</div>
+          <div class="field-val mono">{{ fiche.date_chargement or 'Non renseignée' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Heure d'entrée / Heure de sortie</div>
+          <div class="field-val mono">Entrée : {{ fiche.heure_entree or '—' }} &nbsp;|&nbsp; Sortie : {{ fiche.heure_sortie or '—' }}</div>
+        </div>
+      </div>
+    </section>
+
     <section class="signatures">
       <div class="sig-box">
         <div class="sig-title">Responsable Transport EVS</div>

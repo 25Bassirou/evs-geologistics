@@ -445,6 +445,11 @@ def api_create_vente():
                 "prix_chauffeur": created.get("prix_chauffeur"),
                 "chauffeur": f"{created.get('chauffeur_prenom', '')} {created.get('chauffeur_nom', '')}".strip(),
                 "plaque": created.get("chauffeur_plaque"),
+                "pesage_entree": created.get("pesage_entree"),
+                "pesage_sortie": created.get("pesage_sortie"),
+                "date_chargement": created.get("date_chargement"),
+                "heure_entree": created.get("heure_entree"),
+                "heure_sortie": created.get("heure_sortie"),
                 "statut": created.get("statut"),
             },
         )
@@ -473,7 +478,9 @@ def api_update_vente(vente_id: int):
             [
                 "statut", "client_nom", "client_contact", "produit", "tonnage",
                 "localite", "prix_chauffeur", "chauffeur_nom", "chauffeur_prenom",
-                "chauffeur_tel", "chauffeur_plaque", "notes",
+                "chauffeur_tel", "chauffeur_plaque",
+                "pesage_entree", "pesage_sortie", "date_chargement", "heure_entree", "heure_sortie",
+                "notes",
             ],
         )
         _log_action(

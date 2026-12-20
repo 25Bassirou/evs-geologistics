@@ -1505,6 +1505,10 @@ function renderVentesView() {
           ? fmtFCFA(v.cout_total_min)
           : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
       const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non assigné";
+      const chargeInfo = [
+        v.date_chargement ? `Charg. ${v.date_chargement}` : "",
+        v.heure_entree || v.heure_sortie ? `${v.heure_entree || "?"}→${v.heure_sortie || "?"}` : "",
+      ].filter(Boolean).join(" • ");
       return `
         <tr>
           <td class="mono"><strong>${escapeHtml(v.numero_fiche)}</strong><div class="muted small-text">${escapeHtml(v.produit || "")}</div></td>
@@ -1529,6 +1533,7 @@ function renderVentesView() {
           <td>
             <strong>${escapeHtml(chauffeur)}</strong>
             <div class="muted small-text mono">${escapeHtml(v.chauffeur_plaque || "—")} • ${escapeHtml(v.chauffeur_tel || "—")}</div>
+            ${chargeInfo ? `<div class="muted small-text mono">${escapeHtml(chargeInfo)}</div>` : ""}
           </td>
           <td>
             ${
@@ -1597,6 +1602,11 @@ window.openEditVenteModal = function (venteId) {
   document.getElementById("v-chauffeur-prenom").value = v.chauffeur_prenom || "";
   document.getElementById("v-chauffeur-tel").value = v.chauffeur_tel || "";
   document.getElementById("v-chauffeur-plaque").value = v.chauffeur_plaque || "";
+  document.getElementById("v-pesage-entree").value = v.pesage_entree != null ? v.pesage_entree : "";
+  document.getElementById("v-pesage-sortie").value = v.pesage_sortie != null ? v.pesage_sortie : "";
+  document.getElementById("v-date-chargement").value = v.date_chargement || "";
+  document.getElementById("v-heure-entree").value = v.heure_entree || "";
+  document.getElementById("v-heure-sortie").value = v.heure_sortie || "";
   document.getElementById("v-statut").value = v.statut || "Confirmée";
   document.getElementById("v-notes").value = v.notes || "";
 
@@ -1619,6 +1629,12 @@ window.openFicheModal = function (venteId) {
 
   const prixChauf = v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Non renseigné";
   const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non renseigné";
+  const pesEntree = v.pesage_entree != null ? `${Number(v.pesage_entree).toLocaleString("fr-FR")} kg` : "—";
+  const pesSortie = v.pesage_sortie != null ? `${Number(v.pesage_sortie).toLocaleString("fr-FR")} kg` : "—";
+  const chargeNette =
+    v.pesage_entree != null && v.pesage_sortie != null
+      ? `${(Number(v.pesage_sortie) - Number(v.pesage_entree)).toLocaleString("fr-FR")} kg`
+      : "—";
   document.getElementById("fiche-modal-body").innerHTML = `
     <div class="sim-hero">
       <div class="sim-hero-label">${escapeHtml(v.numero_fiche)} • ${escapeHtml(v.statut)} • Émise le ${escapeHtml(v.date_creation)}</div>
@@ -1643,6 +1659,12 @@ window.openFicheModal = function (venteId) {
         <div class="small-text"><strong>Téléphone :</strong> <span class="mono">${escapeHtml(v.chauffeur_tel || "—")}</span></div>
         <div class="small-text"><strong>Numéro de plaque :</strong> <span class="mono">${escapeHtml(v.chauffeur_plaque || "—")}</span></div>
         <div class="small-text"><strong>Chauffeur complet :</strong> ${escapeHtml(chauffeur)}</div>
+      </div>
+
+      <div class="sim-box" style="grid-column: 1 / -1;">
+        <div class="sim-box-title">Pesage &amp; Horaires de Chargement</div>
+        <div class="small-text"><strong>Pesage entrée :</strong> <span class="mono">${pesEntree}</span> • <strong>Pesage sortie (après chargement) :</strong> <span class="mono">${pesSortie}</span> • <strong>Charge nette :</strong> <span class="mono">${chargeNette}</span></div>
+        <div class="small-text"><strong>Date de chargement :</strong> <span class="mono">${escapeHtml(v.date_chargement || "—")}</span> • <strong>Heure d'entrée :</strong> <span class="mono">${escapeHtml(v.heure_entree || "—")}</span> • <strong>Heure de sortie :</strong> <span class="mono">${escapeHtml(v.heure_sortie || "—")}</span></div>
       </div>
 
       <div class="sim-box" style="grid-column: 1 / -1;">
@@ -1676,6 +1698,11 @@ async function handleSaveVente(e) {
     chauffeur_prenom: document.getElementById("v-chauffeur-prenom").value.trim(),
     chauffeur_tel: document.getElementById("v-chauffeur-tel").value.trim(),
     chauffeur_plaque: document.getElementById("v-chauffeur-plaque").value.trim(),
+    pesage_entree: document.getElementById("v-pesage-entree").value,
+    pesage_sortie: document.getElementById("v-pesage-sortie").value,
+    date_chargement: document.getElementById("v-date-chargement").value,
+    heure_entree: document.getElementById("v-heure-entree").value,
+    heure_sortie: document.getElementById("v-heure-sortie").value,
     notes: document.getElementById("v-notes").value.trim(),
   };
 

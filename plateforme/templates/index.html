@@ -590,6 +590,30 @@
           </div>
         </div>
 
+        <div class="section-label">Pesage &amp; Horaires de Chargement (Pont-Bascule)</div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="v-pesage-entree">Pesage camion entrée (kg)</label>
+            <input type="number" step="any" min="0" id="v-pesage-entree" class="input mono" placeholder="Ex: 14200" />
+          </div>
+          <div class="form-field">
+            <label for="v-pesage-sortie">Pesage sortie après chargement (kg)</label>
+            <input type="number" step="any" min="0" id="v-pesage-sortie" class="input mono" placeholder="Ex: 34200" />
+          </div>
+          <div class="form-field">
+            <label for="v-date-chargement">Date de chargement du camion</label>
+            <input type="date" id="v-date-chargement" class="input mono" />
+          </div>
+          <div class="form-field">
+            <label for="v-heure-entree">Heure d'entrée</label>
+            <input type="time" id="v-heure-entree" class="input mono" />
+          </div>
+          <div class="form-field">
+            <label for="v-heure-sortie">Heure de sortie</label>
+            <input type="time" id="v-heure-sortie" class="input mono" />
+          </div>
+        </div>
+
         <div class="modal-foot">
           <button type="button" class="btn btn-ghost" id="btn-cancel-vente-modal">Annuler</button>
           <button type="submit" class="btn btn-primary" id="btn-save-vente">Enregistrer &amp; Générer Fiche</button>
