@@ -172,6 +172,9 @@ function initMap() {
   map.getPane("routesPane").style.zIndex = 360;
   map.createPane("pointsPane");
   map.getPane("pointsPane").style.zIndex = 420;
+  map.createPane("labelsPane");
+  map.getPane("labelsPane").style.zIndex = 425;
+  map.getPane("labelsPane").style.pointerEvents = "none";
   map.createPane("simPane");
   map.getPane("simPane").style.zIndex = 470;
 
@@ -378,6 +381,9 @@ function bindUIEvents() {
       renderHeatmapLayer();
       updateDynamicLegend();
     });
+  });
+  document.getElementById("toggle-point-labels")?.addEventListener("change", () => {
+    renderPointsLayer();
   });
 
   // Simulateur
@@ -893,6 +899,7 @@ function renderPointsLayer() {
   document.getElementById("map-filter-status").textContent =
     `${filtered.length} / ${STATE.pointsRaw.length} points affichés`;
 
+  const showLabels = document.getElementById("toggle-point-labels")?.checked !== false;
   const group = L.layerGroup();
   filtered.forEach((p) => {
     const col = getPointColor(p, mode);
@@ -906,6 +913,19 @@ function renderPointsLayer() {
     });
 
     marker.bindTooltip(`${p.LOCALITE} • ${p.tarif_label}`, { direction: "top" });
+    if (showLabels && p.LOCALITE) {
+      L.marker([p.lat, p.lon], {
+        pane: "labelsPane",
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({
+          className: "point-label-icon",
+          html: `<span class="point-label-tag">${escapeHtml(p.LOCALITE)}</span>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        }),
+      }).addTo(group);
+    }
     marker.on("click", (ev) => {
       L.DomEvent.stopPropagation(ev);
       if (STATE.pickModeForForm) return;
