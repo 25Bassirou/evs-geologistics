@@ -56,15 +56,9 @@
     <div class="topbar-actions">
       {% if user %}
       <a class="btn btn-portal btn-sm" href="/switch/to-rse" title="Basculer vers EVS RSE GeoPortail">
-        🌐 RSE ⇄
+        🌐 GeoPortail RSE ⇄
       </a>
       {% endif %}
-      <button class="btn btn-ghost btn-sm" id="btn-focus-evs" title="Centrer la carte sur l'Usine EVS (départ camions)">
-        <span class="dot-evs"></span> Usine EVS
-      </button>
-      <button class="btn btn-ghost btn-sm" id="btn-fit-senegal" title="Vue d'ensemble du Sénégal">
-        Vue Sénégal
-      </button>
       {% if user and user.role in ['super_admin', 'transport_manager'] %}
       <button class="btn btn-primary btn-sm" id="btn-quick-add">
         + Nouveau point
@@ -105,6 +99,14 @@
               <button class="pill" data-preset="concentration">Concentration 20 km</button>
               <button class="pill" data-preset="routes">Réseau routier</button>
               <button class="pill" data-preset="admin">Limites admin</button>
+            </div>
+            <div class="quick-zoom-row">
+              <button class="btn btn-ghost btn-sm" id="btn-focus-evs" title="Centrer la carte sur l'Usine EVS (départ camions)">
+                <span class="dot-evs"></span> Vue Usine EVS
+              </button>
+              <button class="btn btn-ghost btn-sm" id="btn-fit-senegal" title="Vue d'ensemble du Sénégal">
+                Vue Sénégal
+              </button>
             </div>
           </div>
 

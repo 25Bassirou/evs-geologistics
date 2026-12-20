@@ -129,6 +129,11 @@ html, body {
   border-radius: 10px;
   border: 1px solid var(--border);
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.topbar-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-tab {
@@ -473,6 +478,13 @@ html, body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.quick-zoom-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 2px;
 }
 
 .pill {
