@@ -783,7 +783,7 @@ html, body {
 }
 .point-label-tag {
   display: inline-block;
-  transform: translate(-50%, -130%);
+  transform: translate(-50%, calc(-100% - 12px));
   white-space: nowrap;
   padding: 0;
   background: transparent;
