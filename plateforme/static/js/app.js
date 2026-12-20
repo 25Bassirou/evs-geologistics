@@ -238,24 +238,29 @@ function updateBannerMode(isPicking) {
 }
 
 function bindUIEvents() {
-  // Panneaux latéraux
+  // Panneaux latéraux (pliage + redimensionnement ajustable)
+  initPanelResizers();
   document.getElementById("btn-toggle-left").addEventListener("click", () => {
     document.getElementById("panel-left").classList.add("collapsed");
+    document.getElementById("resizer-left")?.classList.add("hidden");
     document.getElementById("btn-reopen-left").classList.remove("hidden");
     setTimeout(() => STATE.map.invalidateSize(), 60);
   });
   document.getElementById("btn-reopen-left").addEventListener("click", () => {
     document.getElementById("panel-left").classList.remove("collapsed");
+    document.getElementById("resizer-left")?.classList.remove("hidden");
     document.getElementById("btn-reopen-left").classList.add("hidden");
     setTimeout(() => STATE.map.invalidateSize(), 60);
   });
   document.getElementById("btn-toggle-right").addEventListener("click", () => {
     document.getElementById("panel-right").classList.add("collapsed");
+    document.getElementById("resizer-right")?.classList.add("hidden");
     document.getElementById("btn-reopen-right").classList.remove("hidden");
     setTimeout(() => STATE.map.invalidateSize(), 60);
   });
   document.getElementById("btn-reopen-right").addEventListener("click", () => {
     document.getElementById("panel-right").classList.remove("collapsed");
+    document.getElementById("resizer-right")?.classList.remove("hidden");
     document.getElementById("btn-reopen-right").classList.add("hidden");
     setTimeout(() => STATE.map.invalidateSize(), 60);
   });
@@ -485,6 +490,88 @@ function bindUIEvents() {
   document.getElementById("btn-refresh-audit")?.addEventListener("click", () => loadAuditLogs(true));
   ["audit-search", "audit-filter-action", "audit-filter-entity"].forEach((id) => {
     document.getElementById(id)?.addEventListener("input", () => loadAuditLogs());
+  });
+}
+
+function initPanelResizers() {
+  const workspace = document.querySelector(".map-workspace");
+  const setupResizer = ({ resizerId, panelId, side, minW, defaultW, storageKey }) => {
+    const resizer = document.getElementById(resizerId);
+    const panel = document.getElementById(panelId);
+    if (!resizer || !panel || !workspace) return;
+
+    const clampWidth = (raw) => {
+      const wsW = workspace.clientWidth || window.innerWidth;
+      const otherPanel = document.getElementById(side === "left" ? "panel-right" : "panel-left");
+      const otherW = otherPanel && !otherPanel.classList.contains("collapsed") ? otherPanel.offsetWidth : 0;
+      const maxW = Math.max(minW, Math.min(620, wsW - otherW - 240));
+      return Math.round(Math.max(minW, Math.min(maxW, raw)));
+    };
+
+    try {
+      const saved = Number(localStorage.getItem(storageKey));
+      if (saved && Number.isFinite(saved)) {
+        panel.style.width = `${clampWidth(saved)}px`;
+      }
+    } catch (_) {}
+
+    resizer.addEventListener("dblclick", () => {
+      panel.style.width = `${defaultW}px`;
+      try {
+        localStorage.removeItem(storageKey);
+      } catch (_) {}
+      STATE.map?.invalidateSize({ pan: false });
+    });
+
+    resizer.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startW = panel.getBoundingClientRect().width;
+      resizer.classList.add("active");
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      const onMove = (moveEv) => {
+        const dx = moveEv.clientX - startX;
+        const nextW = side === "left" ? startW + dx : startW - dx;
+        panel.style.width = `${clampWidth(nextW)}px`;
+        STATE.map?.invalidateSize({ pan: false });
+      };
+
+      const onUp = () => {
+        resizer.classList.remove("active");
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        try {
+          localStorage.setItem(storageKey, String(Math.round(panel.getBoundingClientRect().width)));
+        } catch (_) {}
+        STATE.map?.invalidateSize({ pan: false });
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+  };
+
+  setupResizer({
+    resizerId: "resizer-left",
+    panelId: "panel-left",
+    side: "left",
+    minW: 220,
+    defaultW: 315,
+    storageKey: "evs_panel_left_w",
+  });
+  setupResizer({
+    resizerId: "resizer-right",
+    panelId: "panel-right",
+    side: "right",
+    minW: 240,
+    defaultW: 365,
+    storageKey: "evs_panel_right_w",
   });
 }
 
@@ -919,6 +1006,7 @@ async function runSimulation(target, flyIfPoint = true) {
 
   // Ouvrir le panneau droit s'il était replié
   document.getElementById("panel-right").classList.remove("collapsed");
+  document.getElementById("resizer-right")?.classList.remove("hidden");
   document.getElementById("btn-reopen-right").classList.add("hidden");
 
   try {
