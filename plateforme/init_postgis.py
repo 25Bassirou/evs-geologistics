@@ -221,6 +221,25 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     last_login TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id SERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actor_id INTEGER,
+    actor_name TEXT NOT NULL,
+    actor_email TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT,
+    entity_label TEXT,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ip_address TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs (action);
+CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs (entity_type);
+
 CREATE INDEX IF NOT EXISTS idx_site_evs_geom ON site_evs USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_zones_geom ON zones_tarifaires USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_conc_geom ON concentration_spatiale USING GIST (geom);

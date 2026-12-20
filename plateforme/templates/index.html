@@ -71,6 +71,9 @@
       </button>
       {% endif %}
       {% if user and user.role == 'super_admin' %}
+      <button class="btn btn-ghost btn-sm" id="btn-open-audit" title="Journal d'activité &amp; traçabilité Super Admin">
+        🛡️ Audit
+      </button>
       <button class="btn btn-ghost btn-sm" id="btn-manage-users" title="Gérer les identifiants utilisateurs">
         👥 Comptes
       </button>
@@ -457,6 +460,64 @@
       </div>
     </div>
   </main>
+
+  {% if user and user.role == 'super_admin' %}
+  <!-- VUE 5 : JOURNAL D'AUDIT SUPER ADMIN -->
+  <main class="view" id="view-audit">
+    <div class="container">
+      <div class="page-head">
+        <div>
+          <h1>Journal d’Audit &amp; Traçabilité — Super Admin</h1>
+          <p class="muted">Suivi complet des actions menées sur la plateforme : ajouts de localités, modifications, suppressions, ventes et connexions (mots de passe chiffrés ; réinitialisables via « 👥 Comptes »).</p>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-ghost btn-sm" id="btn-refresh-audit">Actualiser</button>
+          <a class="btn btn-primary btn-sm" id="btn-export-audit-csv" href="/api/audit/export/csv">Export CSV Audit</a>
+        </div>
+      </div>
+
+      <section class="kpi-grid" id="audit-kpi-grid"></section>
+
+      <div class="table-toolbar audit-toolbar card">
+        <input type="text" id="audit-search" class="input" placeholder="Rechercher utilisateur, email, localité, N° fiche..." />
+        <select id="audit-filter-action" class="select">
+          <option value="">Toutes les actions</option>
+          <option value="CREATE">Ajout (CREATE)</option>
+          <option value="UPDATE">Modification (UPDATE)</option>
+          <option value="DELETE">Suppression (DELETE)</option>
+          <option value="RESET">Réinitialisation (RESET)</option>
+          <option value="LOGIN">Connexion (LOGIN)</option>
+        </select>
+        <select id="audit-filter-entity" class="select">
+          <option value="">Toutes les cibles</option>
+          <option value="localite">Localités / Points</option>
+          <option value="vente">Ventes / Fiches de livraison</option>
+          <option value="utilisateur">Comptes utilisateurs</option>
+          <option value="session">Connexions</option>
+        </select>
+        <span class="muted" id="audit-count">0 entrée(s)</span>
+      </div>
+
+      <div class="card table-card">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date &amp; Heure (GMT)</th>
+                <th>Acteur (Nom, Email &amp; Rôle)</th>
+                <th>Action</th>
+                <th>Élément concerné</th>
+                <th>Détails (Qui a ajouté / modifié / supprimé quoi)</th>
+                <th>IP</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+  {% endif %}
 
   <!-- MODAL ENREGISTRER / ÉDITER UNE LIVRAISON & FICHE -->
   <div class="modal-backdrop hidden" id="vente-modal">

@@ -138,6 +138,7 @@ function initNavigation() {
       const target = btn.dataset.view;
       document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
       document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+      document.getElementById("btn-open-audit")?.classList.remove("btn-audit-active");
       btn.classList.add("active");
       document.getElementById(`view-${target}`).classList.add("active");
 
@@ -472,6 +473,19 @@ function bindUIEvents() {
   });
   document.getElementById("btn-cancel-user-edit")?.addEventListener("click", resetUserForm);
   document.getElementById("user-create-form").addEventListener("submit", handleCreateUser);
+
+  // Journal d'Audit Super Admin
+  document.getElementById("btn-open-audit")?.addEventListener("click", () => {
+    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    document.getElementById("view-audit")?.classList.add("active");
+    document.getElementById("btn-open-audit")?.classList.add("btn-audit-active");
+    loadAuditLogs();
+  });
+  document.getElementById("btn-refresh-audit")?.addEventListener("click", () => loadAuditLogs(true));
+  ["audit-search", "audit-filter-action", "audit-filter-entity"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", () => loadAuditLogs());
+  });
 }
 
 function switchToMapTab() {
@@ -1892,3 +1906,125 @@ window.deleteUser = async function (userId) {
     toast(err.message, true);
   }
 };
+
+// ---------------- JOURNAL D'AUDIT SUPER ADMIN ----------------
+function formatAuditDetails(log) {
+  const d = log.details || {};
+  if (d.changes && typeof d.changes === "object") {
+    const entries = Object.entries(d.changes);
+    if (!entries.length) return '<span class="muted">Aucun champ modifié</span>';
+    return `<div class="audit-details-list">${entries
+      .map(
+        ([field, vals]) =>
+          `<div><strong>${escapeHtml(field)} :</strong> <span class="audit-old">${escapeHtml(vals?.avant ?? "—")}</span> → <span class="audit-new">${escapeHtml(vals?.apres ?? "—")}</span></div>`
+      )
+      .join("")}</div>`;
+  }
+  if (d.supprime && typeof d.supprime === "object") {
+    return `<div class="audit-details-list">${Object.entries(d.supprime)
+      .map(([k, v]) => `<div><strong>${escapeHtml(k)} :</strong> ${escapeHtml(v ?? "—")}</div>`)
+      .join("")}</div>`;
+  }
+  const entries = Object.entries(d);
+  if (!entries.length) return '<span class="muted">—</span>';
+  return `<div class="audit-details-list">${entries
+    .map(([k, v]) => `<div><strong>${escapeHtml(k)} :</strong> ${escapeHtml(v ?? "—")}</div>`)
+    .join("")}</div>`;
+}
+
+async function loadAuditLogs(showToastMsg = false) {
+  if (!isSuperAdmin()) return;
+  const q = document.getElementById("audit-search")?.value.trim() || "";
+  const action = document.getElementById("audit-filter-action")?.value || "";
+  const entity = document.getElementById("audit-filter-entity")?.value || "";
+
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (action) params.set("action", action);
+  if (entity) params.set("entity_type", entity);
+
+  const exportLink = document.getElementById("btn-export-audit-csv");
+  if (exportLink) {
+    exportLink.href = params.toString() ? `/api/audit/export/csv?${params.toString()}` : "/api/audit/export/csv";
+  }
+
+  try {
+    const data = await apiJson(`/api/audit?${params.toString()}`);
+    const s = data.summary || {};
+    document.getElementById("audit-kpi-grid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-title">Total actions tracées</div>
+        <div class="kpi-value">${s.total || 0}</div>
+        <div class="kpi-sub">Historique PostgreSQL</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Ajouts</div>
+        <div class="kpi-value">${s.creates || 0}</div>
+        <div class="kpi-sub">Localités, ventes, comptes</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Modifications</div>
+        <div class="kpi-value">${s.updates || 0}</div>
+        <div class="kpi-sub">Avant → Après enregistrés</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Suppressions &amp; Reset</div>
+        <div class="kpi-value">${(s.deletes || 0) + (s.resets || 0)}</div>
+        <div class="kpi-sub">Éléments archivés en audit</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Connexions</div>
+        <div class="kpi-value">${s.logins || 0}</div>
+        <div class="kpi-sub">Sessions ouvertes</div>
+      </div>
+    `;
+
+    const logs = data.logs || [];
+    document.getElementById("audit-count").textContent = `${logs.length} entrée(s)`;
+
+    const actionLabels = {
+      CREATE: ["Ajout", "audit-badge-create"],
+      UPDATE: ["Modification", "audit-badge-update"],
+      DELETE: ["Suppression", "audit-badge-delete"],
+      RESET: ["Réinitialisation", "audit-badge-reset"],
+      LOGIN: ["Connexion", "audit-badge-login"],
+    };
+    const entityLabels = {
+      localite: "Localité / Point",
+      vente: "Vente / Fiche",
+      utilisateur: "Compte utilisateur",
+      session: "Session",
+    };
+
+    const tbody = document.getElementById("audit-tbody");
+    if (!logs.length) {
+      tbody.innerHTML =
+        '<tr><td colspan="6" class="muted" style="text-align:center;padding:24px">Aucune action enregistrée pour ces critères.</td></tr>';
+    } else {
+      tbody.innerHTML = logs
+        .map((log) => {
+          const [lbl, cls] = actionLabels[log.action] || [log.action, "tag-urbain"];
+          const entLbl = entityLabels[log.entity_type] || log.entity_type;
+          return `
+            <tr>
+              <td class="mono small-text">${escapeHtml(log.date_heure)}</td>
+              <td>
+                <strong>${escapeHtml(log.actor_name)}</strong>
+                <div class="mono small-text muted">${escapeHtml(log.actor_email)} • ${escapeHtml(log.actor_role)}</div>
+              </td>
+              <td><span class="tag ${cls}">${escapeHtml(lbl)}</span></td>
+              <td>
+                <div><strong>${escapeHtml(entLbl)}</strong></div>
+                <div class="small-text muted">${escapeHtml(log.entity_label || "")} ${log.entity_id ? `(#${escapeHtml(log.entity_id)})` : ""}</div>
+              </td>
+              <td>${formatAuditDetails(log)}</td>
+              <td class="mono small-text muted">${escapeHtml(log.ip_address || "—")}</td>
+            </tr>`;
+        })
+        .join("");
+    }
+    if (showToastMsg) toast("Journal d'audit actualisé.");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}

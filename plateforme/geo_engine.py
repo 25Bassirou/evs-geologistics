@@ -1013,3 +1013,153 @@ class GeoPlatformEngine:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM utilisateurs WHERE id = %s;", (user_id,))
                 return cur.rowcount > 0
+
+    def get_user_by_id(self, user_id: int) -> dict[str, Any]:
+        """Retourne un utilisateur (sans mot de passe) par son identifiant."""
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, email, full_name, role, is_active,
+                           TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
+                           TO_CHAR(last_login AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_login
+                    FROM utilisateurs WHERE id = %s LIMIT 1;
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise KeyError(f"Utilisateur #{user_id} introuvable")
+                return dict(row)
+
+    # ---------------- JOURNAL D'AUDIT SUPER ADMIN ----------------
+    def log_audit(
+        self,
+        actor: dict[str, Any] | None,
+        action: str,
+        entity_type: str,
+        entity_id: Any = None,
+        entity_label: str | None = None,
+        details: dict[str, Any] | None = None,
+        ip_address: str | None = None,
+    ) -> None:
+        """Enregistre une action tracée dans `audit_logs`."""
+        actor = actor or {}
+        actor_id = actor.get("id")
+        actor_name = str(actor.get("full_name") or "Système").strip()
+        actor_email = str(actor.get("email") or "system@elephantvert.sn").strip()
+        actor_role = str(actor.get("role") or "system").strip()
+        eid = str(entity_id) if entity_id is not None else None
+        elabel = str(entity_label or "").strip() or None
+        payload_json = json.dumps(details or {}, ensure_ascii=False, default=str)
+
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO audit_logs
+                        (actor_id, actor_name, actor_email, actor_role,
+                         action, entity_type, entity_id, entity_label, details, ip_address)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s);
+                    """,
+                    (
+                        actor_id,
+                        actor_name,
+                        actor_email,
+                        actor_role,
+                        action.upper(),
+                        entity_type,
+                        eid,
+                        elabel,
+                        payload_json,
+                        ip_address,
+                    ),
+                )
+
+    def list_audit_logs(
+        self,
+        limit: int = 250,
+        action: str | None = None,
+        entity_type: str | None = None,
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        """Retourne les entrées du journal d'audit et un résumé global pour le Super Admin."""
+        limit = max(1, min(int(limit or 250), 1000))
+        clauses: list[str] = []
+        params: list[Any] = []
+
+        if action:
+            clauses.append("action = %s")
+            params.append(action.strip().upper())
+        if entity_type:
+            clauses.append("entity_type = %s")
+            params.append(entity_type.strip())
+        if search and search.strip():
+            q = f"%{search.strip()}%"
+            clauses.append(
+                """(
+                    actor_name ILIKE %s
+                    OR actor_email ILIKE %s
+                    OR COALESCE(entity_label, '') ILIKE %s
+                    OR COALESCE(entity_id, '') ILIKE %s
+                    OR details::text ILIKE %s
+                )"""
+            )
+            params.extend([q, q, q, q, q])
+
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+
+        with get_conn(dict_cursor=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT id,
+                           TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS date_heure,
+                           actor_id, actor_name, actor_email, actor_role,
+                           action, entity_type, entity_id, entity_label,
+                           details, COALESCE(ip_address, '') AS ip_address
+                    FROM audit_logs
+                    {where_sql}
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT %s;
+                    """,
+                    (*params, limit),
+                )
+                logs = [dict(r) for r in cur.fetchall()]
+
+                cur.execute(
+                    """
+                    SELECT
+                        COUNT(*)::int AS total,
+                        COUNT(*) FILTER (WHERE action = 'CREATE')::int AS creates,
+                        COUNT(*) FILTER (WHERE action = 'UPDATE')::int AS updates,
+                        COUNT(*) FILTER (WHERE action = 'DELETE')::int AS deletes,
+                        COUNT(*) FILTER (WHERE action = 'LOGIN')::int AS logins,
+                        COUNT(*) FILTER (WHERE action = 'RESET')::int AS resets
+                    FROM audit_logs;
+                    """
+                )
+                summary = dict(cur.fetchone() or {})
+        return {"logs": logs, "summary": summary}
+
+    def export_audit_csv(
+        self,
+        action: str | None = None,
+        entity_type: str | None = None,
+        search: str | None = None,
+    ) -> str:
+        """Exporte le journal d'audit au format CSV."""
+        data = self.list_audit_logs(limit=1000, action=action, entity_type=entity_type, search=search)
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        fieldnames = [
+            "id", "date_heure", "actor_name", "actor_email", "actor_role",
+            "action", "entity_type", "entity_id", "entity_label", "ip_address", "details",
+        ]
+        writer = csv.DictWriter(buf, fieldnames=fieldnames, delimiter=";", extrasaction="ignore")
+        writer.writeheader()
+        for row in data["logs"]:
+            item = dict(row)
+            item["details"] = json.dumps(item.get("details") or {}, ensure_ascii=False)
+            writer.writerow(item)
+        return buf.getvalue()

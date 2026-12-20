@@ -38,6 +38,45 @@ def _current_user() -> dict[str, Any] | None:
     return session.get("user")
 
 
+def _client_ip() -> str:
+    fwd = request.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.remote_addr or ""
+
+
+def _diff_records(before: dict[str, Any], after: dict[str, Any], fields: list[str]) -> dict[str, dict[str, Any]]:
+    changes: dict[str, dict[str, Any]] = {}
+    for f in fields:
+        b = before.get(f)
+        a = after.get(f)
+        if b != a:
+            changes[f] = {"avant": b, "apres": a}
+    return changes
+
+
+def _log_action(
+    action: str,
+    entity_type: str,
+    entity_id: Any = None,
+    entity_label: str | None = None,
+    details: dict[str, Any] | None = None,
+    actor: dict[str, Any] | None = None,
+) -> None:
+    try:
+        engine.log_audit(
+            actor=actor or _current_user(),
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            entity_label=entity_label,
+            details=details,
+            ip_address=_client_ip(),
+        )
+    except Exception:
+        pass
+
+
 def _create_sso_token(email: str) -> str:
     payload = {"email": email.strip().lower(), "role": "super_admin", "exp": int(time.time()) + 120}
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -127,6 +166,7 @@ def login_page():
         user = engine.authenticate_user(email, password)
         if user:
             session["user"] = user
+            _log_action("LOGIN", "session", user["id"], user["email"], {"methode": "formulaire"}, actor=user)
             return redirect(url_for("index"))
         error = "Identifiants incorrects ou compte désactivé."
 
@@ -148,6 +188,7 @@ def api_auth_login():
     if not user:
         return jsonify({"error": "Identifiants incorrects ou compte désactivé."}), 401
     session["user"] = user
+    _log_action("LOGIN", "session", user["id"], user["email"], {"methode": "api"}, actor=user)
     return jsonify({"user": user})
 
 
@@ -188,6 +229,7 @@ def sso_login():
     if not user:
         return render_template("login.html", error="Compte Super Administrateur introuvable ou désactivé."), 403
     session["user"] = user
+    _log_action("LOGIN", "session", user["id"], user["email"], {"methode": "sso_rse"}, actor=user)
     return redirect(url_for("index"))
 
 
@@ -260,6 +302,24 @@ def api_create_point():
         return jsonify({"error": "Les coordonnées lon et lat sont requises."}), 400
     try:
         created = engine.add_point(payload)
+        _log_action(
+            "CREATE",
+            "localite",
+            created["id"],
+            created["LOCALITE"],
+            {
+                "localite": created.get("LOCALITE"),
+                "commune": created.get("COMMUNE"),
+                "departement": created.get("DEPARTEMEN"),
+                "region": created.get("REGION"),
+                "milieu": created.get("MILIEU"),
+                "zone": created.get("Distance"),
+                "tarif": created.get("tarif_label"),
+                "dist_evs_km": created.get("dist_evs_km"),
+                "lat": created.get("lat"),
+                "lon": created.get("lon"),
+            },
+        )
         return jsonify(created), 201
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
@@ -271,7 +331,20 @@ def api_update_point(point_id: int):
     """Met à jour un point de livraison existant (réservé au Super Administrateur)."""
     payload = request.get_json(silent=True) or {}
     try:
+        before = engine.get_point_by_id(point_id)
         updated = engine.update_point(point_id, payload)
+        changes = _diff_records(
+            before,
+            updated,
+            ["LOCALITE", "COMMUNE", "DEPARTEMEN", "REGION", "MILIEU", "Distance", "Tarif_T", "tarif_label", "lat", "lon"],
+        )
+        _log_action(
+            "UPDATE",
+            "localite",
+            point_id,
+            updated.get("LOCALITE"),
+            {"changes": changes},
+        )
         return jsonify(updated)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
@@ -283,8 +356,30 @@ def api_update_point(point_id: int):
 @api_admin_required
 def api_delete_point(point_id: int):
     """Supprime un point de livraison (réservé au Super Administrateur)."""
+    try:
+        before = engine.get_point_by_id(point_id)
+    except KeyError:
+        return jsonify({"error": f"Point #{point_id} introuvable"}), 404
     if not engine.delete_point(point_id):
         return jsonify({"error": f"Point #{point_id} introuvable"}), 404
+    _log_action(
+        "DELETE",
+        "localite",
+        point_id,
+        before.get("LOCALITE"),
+        {
+            "supprime": {
+                "localite": before.get("LOCALITE"),
+                "commune": before.get("COMMUNE"),
+                "departement": before.get("DEPARTEMEN"),
+                "region": before.get("REGION"),
+                "zone": before.get("Distance"),
+                "tarif": before.get("tarif_label"),
+                "lat": before.get("lat"),
+                "lon": before.get("lon"),
+            }
+        },
+    )
     return jsonify({"deleted": point_id})
 
 
@@ -293,6 +388,7 @@ def api_delete_point(point_id: int):
 def api_reset_points():
     """Restaure les 98 points de livraison d'origine (réservé au Super Administrateur)."""
     count = engine.reset_points_store()
+    _log_action("RESET", "localite", "all", "Réinitialisation (98 points)", {"points_restaures": count})
     return jsonify({"reset": True, "count": count})
 
 
@@ -334,6 +430,24 @@ def api_create_vente():
     payload = request.get_json(silent=True) or {}
     try:
         created = engine.create_vente(payload)
+        _log_action(
+            "CREATE",
+            "vente",
+            created["numero_fiche"],
+            f"{created['numero_fiche']} — {created['localite']}",
+            {
+                "numero_fiche": created.get("numero_fiche"),
+                "client": created.get("client_nom"),
+                "client_contact": created.get("client_contact"),
+                "localite": created.get("localite"),
+                "region": created.get("region"),
+                "tonnage": created.get("tonnage"),
+                "prix_chauffeur": created.get("prix_chauffeur"),
+                "chauffeur": f"{created.get('chauffeur_prenom', '')} {created.get('chauffeur_nom', '')}".strip(),
+                "plaque": created.get("chauffeur_plaque"),
+                "statut": created.get("statut"),
+            },
+        )
         return jsonify(created), 201
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
@@ -345,12 +459,31 @@ def api_update_vente(vente_id: int):
     """Met à jour une fiche de livraison (statut ou champs complets)."""
     payload = request.get_json(silent=True) or {}
     try:
+        before = engine.get_vente_by_id(vente_id)
         if request.method == "PATCH" and set(payload.keys()) == {"statut"}:
             statut = str(payload.get("statut") or "").strip()
             if not statut:
                 return jsonify({"error": "Statut requis."}), 400
-            return jsonify(engine.update_vente_statut(vente_id, statut))
-        return jsonify(engine.update_vente(vente_id, payload))
+            updated = engine.update_vente_statut(vente_id, statut)
+        else:
+            updated = engine.update_vente(vente_id, payload)
+        changes = _diff_records(
+            before,
+            updated,
+            [
+                "statut", "client_nom", "client_contact", "produit", "tonnage",
+                "localite", "prix_chauffeur", "chauffeur_nom", "chauffeur_prenom",
+                "chauffeur_tel", "chauffeur_plaque", "notes",
+            ],
+        )
+        _log_action(
+            "UPDATE",
+            "vente",
+            updated.get("numero_fiche") or vente_id,
+            f"{updated.get('numero_fiche')} — {updated.get('localite')}",
+            {"changes": changes},
+        )
+        return jsonify(updated)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
     except ValueError as exc:
@@ -372,8 +505,28 @@ def fiche_livraison_page(vente_id: int):
 @api_write_required
 def api_delete_vente(vente_id: int):
     """Supprime une vente."""
+    try:
+        before = engine.get_vente_by_id(vente_id)
+    except KeyError:
+        return jsonify({"error": f"Vente #{vente_id} introuvable"}), 404
     if not engine.delete_vente(vente_id):
         return jsonify({"error": f"Vente #{vente_id} introuvable"}), 404
+    _log_action(
+        "DELETE",
+        "vente",
+        before.get("numero_fiche") or vente_id,
+        f"{before.get('numero_fiche')} — {before.get('localite')}",
+        {
+            "supprime": {
+                "numero_fiche": before.get("numero_fiche"),
+                "client": before.get("client_nom"),
+                "localite": before.get("localite"),
+                "tonnage": before.get("tonnage"),
+                "prix_chauffeur": before.get("prix_chauffeur"),
+                "statut": before.get("statut"),
+            }
+        },
+    )
     return jsonify({"deleted": vente_id})
 
 
@@ -406,6 +559,13 @@ def api_create_user():
             role=payload.get("role", "transport_manager"),
             password=payload.get("password", ""),
         )
+        _log_action(
+            "CREATE",
+            "utilisateur",
+            created["id"],
+            f"{created['full_name']} ({created['email']})",
+            {"email": created["email"], "nom": created["full_name"], "role": created["role"]},
+        )
         return jsonify(created), 201
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
@@ -419,7 +579,18 @@ def api_update_user(user_id: int):
     if current and int(current["id"]) == user_id and payload.get("is_active") is False:
         return jsonify({"error": "Impossible de désactiver votre propre compte connecté."}), 400
     try:
+        before = engine.get_user_by_id(user_id)
         updated = engine.update_user(user_id, payload)
+        changes = _diff_records(before, updated, ["email", "full_name", "role", "is_active"])
+        if payload.get("password"):
+            changes["mot_de_passe"] = {"avant": "••••••", "apres": "Modifié"}
+        _log_action(
+            "UPDATE",
+            "utilisateur",
+            user_id,
+            f"{updated['full_name']} ({updated['email']})",
+            {"changes": changes},
+        )
         if current and int(current["id"]) == user_id:
             session["user"] = {
                 "id": updated["id"],
@@ -440,9 +611,51 @@ def api_delete_user(user_id: int):
     current = _current_user()
     if current and int(current["id"]) == user_id:
         return jsonify({"error": "Impossible de supprimer votre propre compte connecté."}), 400
+    try:
+        before = engine.get_user_by_id(user_id)
+    except KeyError:
+        return jsonify({"error": f"Utilisateur #{user_id} introuvable"}), 404
     if not engine.delete_user(user_id):
         return jsonify({"error": f"Utilisateur #{user_id} introuvable"}), 404
+    _log_action(
+        "DELETE",
+        "utilisateur",
+        user_id,
+        f"{before['full_name']} ({before['email']})",
+        {"supprime": {"email": before["email"], "nom": before["full_name"], "role": before["role"]}},
+    )
     return jsonify({"deleted": user_id})
+
+
+# ---------------- JOURNAL D'AUDIT (SUPER ADMIN) ----------------
+@app.route("/api/audit", methods=["GET"])
+@api_admin_required
+def api_list_audit():
+    """Retourne le journal complet des actions de la plateforme."""
+    return jsonify(
+        engine.list_audit_logs(
+            limit=request.args.get("limit", 250, type=int),
+            action=request.args.get("action") or None,
+            entity_type=request.args.get("entity_type") or None,
+            search=request.args.get("q") or None,
+        )
+    )
+
+
+@app.route("/api/audit/export/csv", methods=["GET"])
+@api_admin_required
+def api_export_audit_csv():
+    """Exporte le journal d'audit en CSV."""
+    csv_data = engine.export_audit_csv(
+        action=request.args.get("action") or None,
+        entity_type=request.args.get("entity_type") or None,
+        search=request.args.get("q") or None,
+    )
+    return Response(
+        csv_data,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=journal_audit_evs.csv"},
+    )
 
 
 if __name__ == "__main__":
