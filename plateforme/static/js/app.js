@@ -802,7 +802,6 @@ async function loadPointsAndRender() {
   STATE.layerCache.points = fc;
   STATE.pointsRaw = fc.features.map((f) => f.properties);
 
-  document.getElementById("nav-points-count").textContent = STATE.pointsRaw.length;
   document.getElementById("lc-points").textContent = STATE.pointsRaw.length;
 
   populateSimulatorPointsSelect();
