@@ -337,7 +337,7 @@
         <div class="sig-title">Chauffeur ({{ fiche.chauffeur_prenom }} {{ fiche.chauffeur_nom }})</div>
       </div>
       <div class="sig-box">
-        <div class="sig-title">Réceptionnaire ({{ fiche.localite }})</div>
+        <div class="sig-title">Réceptionnaire ({{ fiche.localite_receptionnaire or fiche.localite }})</div>
       </div>
     </section>
   </article>

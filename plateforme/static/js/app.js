@@ -1568,7 +1568,7 @@ function openVenteModal(sim) {
   document.getElementById("v-produit").value = "Biofertilisant / Amendement EVS";
   document.getElementById("v-localite").value = sim.matched_point
     ? sim.matched_point.LOCALITE
-    : `${sim.departement} (${sim.region})`;
+    : `${sim.departement}, ${sim.region}`;
   document.getElementById("v-tonnage").value = sim.tonnage;
   document.getElementById("v-prix-chauffeur").value = sim.cout_total_mid || sim.cout_total_min || "";
 

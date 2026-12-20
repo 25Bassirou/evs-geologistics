@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from functools import wraps
 from pathlib import Path
@@ -505,6 +506,11 @@ def fiche_livraison_page(vente_id: int):
         fiche = engine.get_vente_by_id(vente_id)
     except KeyError:
         return redirect(url_for("index"))
+    fiche["localite_receptionnaire"] = re.sub(
+        r"\s*\(([^()]+)\)",
+        r", \1",
+        (fiche.get("localite") or "").strip(),
+    )
     return render_template("fiche_livraison.html", fiche=fiche, user=_current_user())
 
 
