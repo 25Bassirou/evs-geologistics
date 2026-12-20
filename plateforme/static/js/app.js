@@ -651,8 +651,8 @@ function buildLeafletLayer(name, geojson) {
           icon: L.divIcon({
             className: "",
             html: '<div class="evs-marker-wrap"><div class="evs-pulse-ring"></div><div class="evs-core"></div></div>',
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
+            iconSize: [34, 34],
+            iconAnchor: [17, 17],
           }),
         }),
       onEachFeature: (ft, layer) => {
@@ -906,8 +906,8 @@ function renderPointsLayer() {
     const marker = L.circleMarker([p.lat, p.lon], {
       pane: "pointsPane",
       radius: 6.5,
-      color: "#0f172a",
-      weight: 1.5,
+      color: "#ffffff",
+      weight: 1.8,
       fillColor: col,
       fillOpacity: 0.95,
     });
