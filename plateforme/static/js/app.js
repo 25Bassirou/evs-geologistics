@@ -495,6 +495,13 @@ function bindUIEvents() {
 
 function initPanelResizers() {
   const workspace = document.querySelector(".map-workspace");
+  const mapStage = document.querySelector(".map-stage");
+  if (mapStage && typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => {
+      STATE.map?.invalidateSize({ pan: false });
+    });
+    ro.observe(mapStage);
+  }
   const setupResizer = ({ resizerId, panelId, side, minW, defaultW, storageKey }) => {
     const resizer = document.getElementById(resizerId);
     const panel = document.getElementById(panelId);
