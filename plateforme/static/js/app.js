@@ -1818,7 +1818,6 @@ window.openFicheModal = function (venteId) {
         <div class="sim-box-title">Lieu de livraison, Zone &amp; Tarification</div>
         <div class="small-text"><strong>Lieu :</strong> ${escapeHtml(v.localite)} (${escapeHtml(v.departement)} / ${escapeHtml(v.region)})</div>
         <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${v.lat}, Lon ${v.lon}</div>
-        <div class="small-text mono"><strong>UTM 28N :</strong> ${v.utm_x}, ${v.utm_y}</div>
         <div class="small-text"><strong>Distance / Usine EVS :</strong> <span class="mono">${v.dist_evs_km} km</span></div>
         <div class="small-text"><strong>Zone tarifaire :</strong> ${escapeHtml(v.zone_tarifaire)} (<span class="mono">${tarifUnit}</span>)</div>
         <div class="small-text"><strong>Prix de base automatique (${v.tonnage} t) :</strong> <span class="mono">${prixBase}</span></div>

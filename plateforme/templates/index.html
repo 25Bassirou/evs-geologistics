@@ -565,7 +565,7 @@
             <input type="text" id="v-prix-base-auto" class="input mono" readonly style="background:#f1f5f9;font-weight:700;color:#0f172a;" />
           </div>
           <div class="form-field" style="grid-column: 1 / -1;">
-            <label for="v-prix-chauffeur">Prix arrêté avec le chauffeur (FCFA — pré-rempli au prix de base, modifier si négociation) *</label>
+            <label for="v-prix-chauffeur">Prix discuté avec le chauffeur (FCFA) *</label>
             <input type="number" step="500" min="0" id="v-prix-chauffeur" class="input mono" required placeholder="Ex: 110000" />
           </div>
         </div>
@@ -767,6 +767,6 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script>window.CURRENT_USER = {{ user | tojson | safe }};</script>
-  <script src="{{ url_for('static', filename='js/app.js', v='20261223_2') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='20261223_3') }}"></script>
 </body>
 </html>
