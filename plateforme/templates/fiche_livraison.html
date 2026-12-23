@@ -142,13 +142,18 @@
     }
     .highlight-box {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 12px;
       background: #f8fafc;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
       padding: 12px 14px;
       margin-top: 10px;
+    }
+    .hl-sub {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
     }
     .hl-item .field-val {
       font-size: 15px;
@@ -257,13 +262,40 @@
           <div class="field-label">Tonnage</div>
           <div class="field-val mono">{{ fiche.tonnage }} t</div>
         </div>
+        <div class="hl-item">
+          <div class="field-label">Prix de base ({{ fiche.zone_tarifaire }})</div>
+          <div class="field-val mono">
+            {% if fiche.cout_total_min == fiche.cout_total_max %}
+              {{ "{:,}".format(fiche.cout_total_min).replace(",", " ") }} FCFA
+            {% else %}
+              {{ "{:,}".format(fiche.cout_total_min).replace(",", " ") }} – {{ "{:,}".format(fiche.cout_total_max).replace(",", " ") }} FCFA
+            {% endif %}
+          </div>
+          <div class="hl-sub">
+            Tarif zone :
+            {% if fiche.tarif_unitaire_min == fiche.tarif_unitaire_max %}
+              {{ "{:,}".format(fiche.tarif_unitaire_min).replace(",", " ") }} FCFA/t
+            {% else %}
+              {{ "{:,}".format(fiche.tarif_unitaire_min).replace(",", " ") }} – {{ "{:,}".format(fiche.tarif_unitaire_max).replace(",", " ") }} FCFA/t
+            {% endif %}
+          </div>
+        </div>
         <div class="hl-item primary">
-          <div class="field-label">Prix discuté avec le chauffeur</div>
+          <div class="field-label">Prix discuté avec le chauffeur (Négociation)</div>
           <div class="field-val mono">
             {% if fiche.prix_chauffeur is not none %}
               {{ "{:,}".format(fiche.prix_chauffeur).replace(",", " ") }} FCFA
             {% else %}
-              Non renseigné
+              Pas de négociation
+            {% endif %}
+          </div>
+          <div class="hl-sub">
+            {% if fiche.prix_chauffeur is none %}
+              Tarif de base de la zone appliqué
+            {% elif fiche.prix_chauffeur == fiche.cout_total_min and fiche.cout_total_min == fiche.cout_total_max %}
+              Identique au prix de base
+            {% else %}
+              Montant retenu après négociation
             {% endif %}
           </div>
         </div>

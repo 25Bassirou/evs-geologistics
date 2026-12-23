@@ -1613,7 +1613,7 @@ function renderVentesView() {
   tbody.innerHTML = STATE.ventes
     .map((v) => {
       const prixChauf =
-        v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Non saisi";
+        v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Tarif de base";
       const refMontant =
         v.cout_total_min === v.cout_total_max
           ? fmtFCFA(v.cout_total_min)
@@ -1642,7 +1642,7 @@ function renderVentesView() {
           <td class="mono"><strong>${v.tonnage} t</strong></td>
           <td>
             <span class="tag tag-tarif">${prixChauf}</span>
-            <div class="muted small-text">Réf: ${refMontant}</div>
+            <div class="muted small-text">Base zone : ${refMontant}</div>
           </td>
           <td>
             <strong>${escapeHtml(chauffeur)}</strong>
@@ -1684,7 +1684,7 @@ function openVenteModal(sim) {
     ? sim.matched_point.LOCALITE
     : `${sim.departement}, ${sim.region}`;
   document.getElementById("v-tonnage").value = sim.tonnage;
-  document.getElementById("v-prix-chauffeur").value = sim.cout_total_mid || sim.cout_total_min || "";
+  document.getElementById("v-prix-chauffeur").value = "";
 
   const totalStr =
     sim.cout_total_min === sim.cout_total_max
@@ -1694,7 +1694,7 @@ function openVenteModal(sim) {
   document.getElementById("vente-sim-summary").innerHTML = `
     <div class="small-text"><strong>Destination :</strong> ${escapeHtml(sim.region)} / ${escapeHtml(sim.departement)} • Zone <strong>${escapeHtml(sim.zone_tarifaire)}</strong></div>
     <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${sim.lat}, Lon ${sim.lon} • <strong>Distance Usine EVS :</strong> ${sim.dist_evs_km} km</div>
-    <div class="small-text"><strong>Tarif zone de référence (${sim.tonnage} t) :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
+    <div class="small-text"><strong>Prix de base (${sim.tonnage} t — ${escapeHtml(sim.zone_tarifaire)}) :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
   `;
   document.getElementById("vente-modal").classList.remove("hidden");
 }
@@ -1724,9 +1724,15 @@ window.openEditVenteModal = function (venteId) {
   document.getElementById("v-statut").value = v.statut || "Confirmée";
   document.getElementById("v-notes").value = v.notes || "";
 
+  const editRefStr =
+    v.cout_total_min === v.cout_total_max
+      ? fmtFCFA(v.cout_total_min)
+      : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
+
   document.getElementById("vente-sim-summary").innerHTML = `
     <div class="small-text"><strong>${escapeHtml(v.numero_fiche)}</strong> • ${escapeHtml(v.region)} / ${escapeHtml(v.departement)} • Zone <strong>${escapeHtml(v.zone_tarifaire)}</strong></div>
     <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${v.lat}, Lon ${v.lon} • <strong>Distance Usine EVS :</strong> ${v.dist_evs_km} km</div>
+    <div class="small-text"><strong>Prix de base zone (${v.tonnage} t) :</strong> <span class="mono" style="color:#6ee7b7">${editRefStr}</span></div>
   `;
   document.getElementById("vente-modal").classList.remove("hidden");
 };
@@ -1741,7 +1747,15 @@ window.openFicheModal = function (venteId) {
   document.getElementById("fiche-modal-title").textContent = `Fiche de Livraison ${v.numero_fiche}`;
   document.getElementById("btn-print-fiche").href = `/ventes/${v.id}/fiche`;
 
-  const prixChauf = v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Non renseigné";
+  const prixBase =
+    v.cout_total_min === v.cout_total_max
+      ? fmtFCFA(v.cout_total_min)
+      : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
+  const tarifUnit =
+    v.tarif_unitaire_min === v.tarif_unitaire_max
+      ? `${fmtFCFA(v.tarif_unitaire_min)}/t`
+      : `${Math.round(v.tarif_unitaire_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.tarif_unitaire_max)}/t`;
+  const prixChauf = v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Pas de négociation (tarif de base)";
   const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non renseigné";
   const pesEntree = v.pesage_entree != null ? `${Number(v.pesage_entree).toLocaleString("fr-FR")} kg` : "—";
   const pesSortie = v.pesage_sortie != null ? `${Number(v.pesage_sortie).toLocaleString("fr-FR")} kg` : "—";
@@ -1752,18 +1766,20 @@ window.openFicheModal = function (venteId) {
   document.getElementById("fiche-modal-body").innerHTML = `
     <div class="sim-hero">
       <div class="sim-hero-label">${escapeHtml(v.numero_fiche)} • ${escapeHtml(v.statut)} • Émise le ${escapeHtml(v.date_creation)}</div>
-      <div class="sim-hero-price">${prixChauf}</div>
-      <div class="sim-hero-sub">Prix discuté avec le chauffeur • Tonnage : <strong>${v.tonnage} t</strong></div>
+      <div class="sim-hero-price">${prixBase}</div>
+      <div class="sim-hero-sub">Prix de base (${escapeHtml(v.zone_tarifaire)} • ${v.tonnage} t) • Prix discuté chauffeur : <strong>${prixChauf}</strong></div>
     </div>
 
     <div class="fiche-grid">
       <div class="sim-box">
-        <div class="sim-box-title">Lieu de livraison &amp; Distance</div>
+        <div class="sim-box-title">Lieu de livraison, Zone &amp; Tarification</div>
         <div class="small-text"><strong>Lieu :</strong> ${escapeHtml(v.localite)} (${escapeHtml(v.departement)} / ${escapeHtml(v.region)})</div>
         <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${v.lat}, Lon ${v.lon}</div>
         <div class="small-text mono"><strong>UTM 28N :</strong> ${v.utm_x}, ${v.utm_y}</div>
         <div class="small-text"><strong>Distance / Usine EVS :</strong> <span class="mono">${v.dist_evs_km} km</span></div>
-        <div class="small-text"><strong>Zone tarifaire :</strong> ${escapeHtml(v.zone_tarifaire)}</div>
+        <div class="small-text"><strong>Zone tarifaire :</strong> ${escapeHtml(v.zone_tarifaire)} (<span class="mono">${tarifUnit}</span>)</div>
+        <div class="small-text"><strong>Prix de base (${v.tonnage} t) :</strong> <span class="mono">${prixBase}</span></div>
+        <div class="small-text"><strong>Prix discuté chauffeur :</strong> <span class="mono">${prixChauf}</span></div>
       </div>
 
       <div class="sim-box">
