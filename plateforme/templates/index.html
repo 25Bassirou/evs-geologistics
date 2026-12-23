@@ -455,7 +455,8 @@
                 <th>Lieu &amp; Coordonnées</th>
                 <th>Zone &amp; Dist. Usine</th>
                 <th>Tonnes</th>
-                <th>Prix chauffeur</th>
+                <th>Prix de base (Zone × Tonnes)</th>
+                <th>Prix arrêté (Chauffeur)</th>
                 <th>Chauffeur &amp; Plaque</th>
                 <th>Statut</th>
                 <th>Actions</th>
@@ -560,8 +561,12 @@
             <input type="number" step="0.5" min="0.5" id="v-tonnage" class="input mono" required />
           </div>
           <div class="form-field">
-            <label for="v-prix-chauffeur">Prix discuté avec le chauffeur (FCFA — si négociation)</label>
-            <input type="number" step="500" min="0" id="v-prix-chauffeur" class="input mono" placeholder="Laisser vide si tarif de base appliqué" />
+            <label for="v-prix-base-auto">Prix de base automatique (Zone × Tonnes)</label>
+            <input type="text" id="v-prix-base-auto" class="input mono" readonly style="background:#f1f5f9;font-weight:700;color:#0f172a;" />
+          </div>
+          <div class="form-field" style="grid-column: 1 / -1;">
+            <label for="v-prix-chauffeur">Prix arrêté avec le chauffeur (FCFA — pré-rempli au prix de base, modifier si négociation) *</label>
+            <input type="number" step="500" min="0" id="v-prix-chauffeur" class="input mono" required placeholder="Ex: 110000" />
           </div>
         </div>
 
@@ -762,6 +767,6 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script>window.CURRENT_USER = {{ user | tojson | safe }};</script>
-  <script src="{{ url_for('static', filename='js/app.js', v='20261223_1') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='20261223_2') }}"></script>
 </body>
 </html>

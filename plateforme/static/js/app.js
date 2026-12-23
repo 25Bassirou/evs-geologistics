@@ -1606,18 +1606,25 @@ function renderVentesView() {
   const tbody = document.getElementById("ventes-tbody");
   if (!STATE.ventes.length) {
     tbody.innerHTML =
-      '<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">Aucune livraison enregistrée. Cliquez sur une destination sur la carte puis « Enregistrer en Vente / Devis » pour générer une fiche de livraison.</td></tr>';
+      '<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">Aucune livraison enregistrée. Cliquez sur une destination sur la carte puis « Enregistrer en Vente / Devis » pour générer une fiche de livraison.</td></tr>';
     return;
   }
 
   tbody.innerHTML = STATE.ventes
     .map((v) => {
-      const prixChauf =
-        v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Tarif de base";
+      const refMid = Math.round((Number(v.cout_total_min || 0) + Number(v.cout_total_max || 0)) / 2);
+      const prixArrete = v.prix_chauffeur != null ? Number(v.prix_chauffeur) : refMid;
+      const isSameAsBase =
+        prixArrete >= Number(v.cout_total_min || 0) && prixArrete <= Number(v.cout_total_max || 0);
+      const prixChauf = fmtFCFA(prixArrete);
       const refMontant =
         v.cout_total_min === v.cout_total_max
           ? fmtFCFA(v.cout_total_min)
           : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
+      const unitMontant =
+        v.tarif_unitaire_min === v.tarif_unitaire_max
+          ? `${fmtFCFA(v.tarif_unitaire_min)}/t`
+          : `${Math.round(v.tarif_unitaire_min).toLocaleString("fr-FR")}–${fmtFCFA(v.tarif_unitaire_max)}/t`;
       const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non assigné";
       const chargeInfo = [
         v.date_chargement ? `Charg. ${v.date_chargement}` : "",
@@ -1641,8 +1648,12 @@ function renderVentesView() {
           </td>
           <td class="mono"><strong>${v.tonnage} t</strong></td>
           <td>
+            <span class="tag tag-rural">${refMontant}</span>
+            <div class="muted small-text mono">${unitMontant}</div>
+          </td>
+          <td>
             <span class="tag tag-tarif">${prixChauf}</span>
-            <div class="muted small-text">Base zone : ${refMontant}</div>
+            <div class="muted small-text">${isSameAsBase ? "Tarif de base accepté" : "Prix négocié"}</div>
           </td>
           <td>
             <strong>${escapeHtml(chauffeur)}</strong>
@@ -1673,8 +1684,23 @@ function renderVentesView() {
     .join("");
 }
 
+function _refreshVenteBasePriceDisplay(unitMin, unitMax, prevAutoVal = null) {
+  const ton = Math.max(0.1, Number(document.getElementById("v-tonnage").value) || 1);
+  const cMin = Math.round(Number(unitMin || 0) * ton);
+  const cMax = Math.round(Number(unitMax || 0) * ton);
+  const cMid = Math.round((cMin + cMax) / 2);
+  const baseStr = cMin === cMax ? fmtFCFA(cMin) : `${cMin.toLocaleString("fr-FR")} – ${fmtFCFA(cMax)}`;
+  document.getElementById("v-prix-base-auto").value = baseStr;
+  const chaufEl = document.getElementById("v-prix-chauffeur");
+  if (!chaufEl.value || (prevAutoVal !== null && Number(chaufEl.value) === Number(prevAutoVal))) {
+    chaufEl.value = cMid;
+  }
+  return cMid;
+}
+
 function openVenteModal(sim) {
   STATE.simLastResult = sim;
+  STATE.editingVenteRates = { unitMin: sim.tarif_unitaire_min, unitMax: sim.tarif_unitaire_max };
   document.getElementById("vente-form").reset();
   document.getElementById("v-id").value = "";
   document.getElementById("vente-modal-title").textContent = "Enregistrer une Livraison & Générer la Fiche";
@@ -1684,17 +1710,23 @@ function openVenteModal(sim) {
     ? sim.matched_point.LOCALITE
     : `${sim.departement}, ${sim.region}`;
   document.getElementById("v-tonnage").value = sim.tonnage;
-  document.getElementById("v-prix-chauffeur").value = "";
+  const cMid = Math.round(((sim.cout_total_min || 0) + (sim.cout_total_max || 0)) / 2);
+  document.getElementById("v-prix-chauffeur").value = cMid;
 
   const totalStr =
     sim.cout_total_min === sim.cout_total_max
       ? fmtFCFA(sim.cout_total_min)
       : `${Math.round(sim.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(sim.cout_total_max)}`;
+  document.getElementById("v-prix-base-auto").value = totalStr;
+  let lastAuto = cMid;
+  document.getElementById("v-tonnage").oninput = () => {
+    lastAuto = _refreshVenteBasePriceDisplay(sim.tarif_unitaire_min, sim.tarif_unitaire_max, lastAuto);
+  };
 
   document.getElementById("vente-sim-summary").innerHTML = `
     <div class="small-text"><strong>Destination :</strong> ${escapeHtml(sim.region)} / ${escapeHtml(sim.departement)} • Zone <strong>${escapeHtml(sim.zone_tarifaire)}</strong></div>
     <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${sim.lat}, Lon ${sim.lon} • <strong>Distance Usine EVS :</strong> ${sim.dist_evs_km} km</div>
-    <div class="small-text"><strong>Prix de base (${sim.tonnage} t — ${escapeHtml(sim.zone_tarifaire)}) :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
+    <div class="small-text"><strong>Prix de base automatique (${sim.tonnage} t — ${escapeHtml(sim.zone_tarifaire)}) :</strong> <span class="mono" style="color:#6ee7b7">${totalStr}</span></div>
   `;
   document.getElementById("vente-modal").classList.remove("hidden");
 }
@@ -1711,7 +1743,8 @@ window.openEditVenteModal = function (venteId) {
   document.getElementById("v-produit").value = v.produit || "";
   document.getElementById("v-localite").value = v.localite || "";
   document.getElementById("v-tonnage").value = v.tonnage || 1;
-  document.getElementById("v-prix-chauffeur").value = v.prix_chauffeur != null ? v.prix_chauffeur : "";
+  const refMid = Math.round((Number(v.cout_total_min || 0) + Number(v.cout_total_max || 0)) / 2);
+  document.getElementById("v-prix-chauffeur").value = v.prix_chauffeur != null ? v.prix_chauffeur : refMid;
   document.getElementById("v-chauffeur-nom").value = v.chauffeur_nom || "";
   document.getElementById("v-chauffeur-prenom").value = v.chauffeur_prenom || "";
   document.getElementById("v-chauffeur-tel").value = v.chauffeur_tel || "";
@@ -1728,11 +1761,16 @@ window.openEditVenteModal = function (venteId) {
     v.cout_total_min === v.cout_total_max
       ? fmtFCFA(v.cout_total_min)
       : `${Math.round(v.cout_total_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.cout_total_max)}`;
+  document.getElementById("v-prix-base-auto").value = editRefStr;
+  let lastAuto = refMid;
+  document.getElementById("v-tonnage").oninput = () => {
+    lastAuto = _refreshVenteBasePriceDisplay(v.tarif_unitaire_min, v.tarif_unitaire_max, lastAuto);
+  };
 
   document.getElementById("vente-sim-summary").innerHTML = `
     <div class="small-text"><strong>${escapeHtml(v.numero_fiche)}</strong> • ${escapeHtml(v.region)} / ${escapeHtml(v.departement)} • Zone <strong>${escapeHtml(v.zone_tarifaire)}</strong></div>
     <div class="small-text mono"><strong>Coordonnées :</strong> Lat ${v.lat}, Lon ${v.lon} • <strong>Distance Usine EVS :</strong> ${v.dist_evs_km} km</div>
-    <div class="small-text"><strong>Prix de base zone (${v.tonnage} t) :</strong> <span class="mono" style="color:#6ee7b7">${editRefStr}</span></div>
+    <div class="small-text"><strong>Prix de base automatique (${v.tonnage} t) :</strong> <span class="mono" style="color:#6ee7b7">${editRefStr}</span></div>
   `;
   document.getElementById("vente-modal").classList.remove("hidden");
 };
@@ -1747,6 +1785,10 @@ window.openFicheModal = function (venteId) {
   document.getElementById("fiche-modal-title").textContent = `Fiche de Livraison ${v.numero_fiche}`;
   document.getElementById("btn-print-fiche").href = `/ventes/${v.id}/fiche`;
 
+  const refMid = Math.round((Number(v.cout_total_min || 0) + Number(v.cout_total_max || 0)) / 2);
+  const prixArreteVal = v.prix_chauffeur != null ? Number(v.prix_chauffeur) : refMid;
+  const isBaseAccepted =
+    prixArreteVal >= Number(v.cout_total_min || 0) && prixArreteVal <= Number(v.cout_total_max || 0);
   const prixBase =
     v.cout_total_min === v.cout_total_max
       ? fmtFCFA(v.cout_total_min)
@@ -1755,7 +1797,8 @@ window.openFicheModal = function (venteId) {
     v.tarif_unitaire_min === v.tarif_unitaire_max
       ? `${fmtFCFA(v.tarif_unitaire_min)}/t`
       : `${Math.round(v.tarif_unitaire_min).toLocaleString("fr-FR")} – ${fmtFCFA(v.tarif_unitaire_max)}/t`;
-  const prixChauf = v.prix_chauffeur != null ? fmtFCFA(v.prix_chauffeur) : "Pas de négociation (tarif de base)";
+  const prixChauf = fmtFCFA(prixArreteVal);
+  const prixStatut = isBaseAccepted ? "Prix de base accepté par le chauffeur" : "Prix négocié & arrêté avec le chauffeur";
   const chauffeur = [v.chauffeur_prenom, v.chauffeur_nom].filter(Boolean).join(" ") || "Non renseigné";
   const pesEntree = v.pesage_entree != null ? `${Number(v.pesage_entree).toLocaleString("fr-FR")} kg` : "—";
   const pesSortie = v.pesage_sortie != null ? `${Number(v.pesage_sortie).toLocaleString("fr-FR")} kg` : "—";
@@ -1766,8 +1809,8 @@ window.openFicheModal = function (venteId) {
   document.getElementById("fiche-modal-body").innerHTML = `
     <div class="sim-hero">
       <div class="sim-hero-label">${escapeHtml(v.numero_fiche)} • ${escapeHtml(v.statut)} • Émise le ${escapeHtml(v.date_creation)}</div>
-      <div class="sim-hero-price">${prixBase}</div>
-      <div class="sim-hero-sub">Prix de base (${escapeHtml(v.zone_tarifaire)} • ${v.tonnage} t) • Prix discuté chauffeur : <strong>${prixChauf}</strong></div>
+      <div class="sim-hero-price">${prixChauf}</div>
+      <div class="sim-hero-sub">Prix arrêté avec le chauffeur (${prixStatut}) • Prix de base zone : <strong>${prixBase}</strong></div>
     </div>
 
     <div class="fiche-grid">
@@ -1778,8 +1821,8 @@ window.openFicheModal = function (venteId) {
         <div class="small-text mono"><strong>UTM 28N :</strong> ${v.utm_x}, ${v.utm_y}</div>
         <div class="small-text"><strong>Distance / Usine EVS :</strong> <span class="mono">${v.dist_evs_km} km</span></div>
         <div class="small-text"><strong>Zone tarifaire :</strong> ${escapeHtml(v.zone_tarifaire)} (<span class="mono">${tarifUnit}</span>)</div>
-        <div class="small-text"><strong>Prix de base (${v.tonnage} t) :</strong> <span class="mono">${prixBase}</span></div>
-        <div class="small-text"><strong>Prix discuté chauffeur :</strong> <span class="mono">${prixChauf}</span></div>
+        <div class="small-text"><strong>Prix de base automatique (${v.tonnage} t) :</strong> <span class="mono">${prixBase}</span></div>
+        <div class="small-text"><strong>Prix arrêté avec le chauffeur :</strong> <span class="mono">${prixChauf}</span> (${prixStatut})</div>
       </div>
 
       <div class="sim-box">

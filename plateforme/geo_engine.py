@@ -578,6 +578,8 @@ class GeoPlatformEngine:
         statut = str(payload.get("statut") or "Confirmée").strip()
         notes = str(payload.get("notes") or "").strip()
         prix_chauffeur = self._parse_optional_int(payload.get("prix_chauffeur"))
+        if prix_chauffeur is None:
+            prix_chauffeur = round((sim["cout_total_min"] + sim["cout_total_max"]) / 2)
         chauffeur_nom = str(payload.get("chauffeur_nom") or "").strip().upper()
         chauffeur_prenom = str(payload.get("chauffeur_prenom") or "").strip()
         chauffeur_tel = str(payload.get("chauffeur_tel") or "").strip()

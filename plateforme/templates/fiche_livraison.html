@@ -263,7 +263,7 @@
           <div class="field-val mono">{{ fiche.tonnage }} t</div>
         </div>
         <div class="hl-item">
-          <div class="field-label">Prix de base ({{ fiche.zone_tarifaire }})</div>
+          <div class="field-label">Prix de base automatique ({{ fiche.zone_tarifaire }})</div>
           <div class="field-val mono">
             {% if fiche.cout_total_min == fiche.cout_total_max %}
               {{ "{:,}".format(fiche.cout_total_min).replace(",", " ") }} FCFA
@@ -278,24 +278,20 @@
             {% else %}
               {{ "{:,}".format(fiche.tarif_unitaire_min).replace(",", " ") }} – {{ "{:,}".format(fiche.tarif_unitaire_max).replace(",", " ") }} FCFA/t
             {% endif %}
+            × {{ fiche.tonnage }} t
           </div>
         </div>
+        {% set prix_arrete = fiche.prix_chauffeur if fiche.prix_chauffeur is not none else ((fiche.cout_total_min + fiche.cout_total_max) / 2) | round | int %}
         <div class="hl-item primary">
-          <div class="field-label">Prix discuté avec le chauffeur (Négociation)</div>
+          <div class="field-label">Prix arrêté avec le chauffeur</div>
           <div class="field-val mono">
-            {% if fiche.prix_chauffeur is not none %}
-              {{ "{:,}".format(fiche.prix_chauffeur).replace(",", " ") }} FCFA
-            {% else %}
-              Pas de négociation
-            {% endif %}
+            {{ "{:,}".format(prix_arrete).replace(",", " ") }} FCFA
           </div>
           <div class="hl-sub">
-            {% if fiche.prix_chauffeur is none %}
-              Tarif de base de la zone appliqué
-            {% elif fiche.prix_chauffeur == fiche.cout_total_min and fiche.cout_total_min == fiche.cout_total_max %}
-              Identique au prix de base
+            {% if prix_arrete >= fiche.cout_total_min and prix_arrete <= fiche.cout_total_max %}
+              Prix de base accepté par le chauffeur (sans négociation)
             {% else %}
-              Montant retenu après négociation
+              Prix négocié et arrêté avec le chauffeur
             {% endif %}
           </div>
         </div>
