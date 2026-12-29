@@ -720,7 +720,7 @@
 
   <!-- MODAL GESTION UTILISATEURS -->
   <div class="modal-backdrop hidden" id="users-modal">
-    <div class="modal modal-lg">
+    <div class="modal modal-lg" style="max-width: 980px;">
       <div class="modal-head">
         <h3>Gestion des Identifiants Utilisateurs EVS</h3>
         <button class="icon-btn" id="btn-close-users-modal">✕</button>
@@ -741,7 +741,10 @@
             <option value="transport_viewer">Consultation Transport (Lecture seule)</option>
             <option value="super_admin">Super Administrateur / Gestionnaire SIG</option>
           </select>
-          <input type="password" id="u-password" class="input" required minlength="6" placeholder="Mot de passe (min 6 car.)" />
+          <div style="position: relative; display: flex; align-items: center;">
+            <input type="password" id="u-password" class="input" required minlength="6" placeholder="Mot de passe (min 6 car.)" style="padding-right: 34px; width: 100%;" />
+            <button type="button" id="btn-toggle-u-password" title="Afficher / masquer le mot de passe" style="position: absolute; right: 6px; background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px 4px; color: #64748b;">👁</button>
+          </div>
           <button type="submit" class="btn btn-primary btn-sm" id="u-submit-btn">+ Créer</button>
         </form>
         <div class="table-scroll" style="max-height: 290px;">
@@ -750,6 +753,7 @@
               <tr>
                 <th>Nom</th>
                 <th>Email</th>
+                <th>Mot de passe</th>
                 <th>Rôle</th>
                 <th>Statut</th>
                 <th>Dernière connexion</th>
@@ -767,6 +771,6 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script>window.CURRENT_USER = {{ user | tojson | safe }};</script>
-  <script src="{{ url_for('static', filename='js/app.js', v='20261223_3') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='20261229_1') }}"></script>
 </body>
 </html>

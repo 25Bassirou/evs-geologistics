@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from db_config import get_conn
 
@@ -226,10 +226,12 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     full_name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'transport_manager',
     password_hash TEXT NOT NULL,
+    password_plain TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_login TIMESTAMPTZ
 );
+ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS password_plain TEXT;
 
 CREATE TABLE IF NOT EXISTS audit_logs (
     id SERIAL PRIMARY KEY,
@@ -489,12 +491,19 @@ def ensure_postgis_initialized(source_dir: Path = SOURCE_DIR, force: bool = Fals
             for email, full_name, role, raw_pwd in default_users:
                 cur.execute(
                     """
-                    INSERT INTO utilisateurs (email, full_name, role, password_hash, is_active)
-                    VALUES (%s, %s, %s, %s, TRUE)
+                    INSERT INTO utilisateurs (email, full_name, role, password_hash, password_plain, is_active)
+                    VALUES (%s, %s, %s, %s, %s, TRUE)
                     ON CONFLICT (email) DO NOTHING;
                     """,
-                    (email, full_name, role, generate_password_hash(raw_pwd)),
+                    (email, full_name, role, generate_password_hash(raw_pwd), raw_pwd),
                 )
+                cur.execute(
+                    "SELECT id, password_hash, password_plain FROM utilisateurs WHERE LOWER(email) = %s;",
+                    (email.lower(),),
+                )
+                row = cur.fetchone()
+                if row and not row[2] and check_password_hash(row[1], raw_pwd):
+                    cur.execute("UPDATE utilisateurs SET password_plain = %s WHERE id = %s;", (raw_pwd, row[0]))
             counts["utilisateurs"] = _table_count(cur, "utilisateurs")
 
     return counts

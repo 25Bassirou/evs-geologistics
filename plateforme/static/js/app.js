@@ -483,6 +483,14 @@ function bindUIEvents() {
     document.getElementById("users-modal").classList.add("hidden");
   });
   document.getElementById("btn-cancel-user-edit")?.addEventListener("click", resetUserForm);
+  document.getElementById("btn-toggle-u-password")?.addEventListener("click", () => {
+    const pwd = document.getElementById("u-password");
+    const btn = document.getElementById("btn-toggle-u-password");
+    if (!pwd) return;
+    const isHidden = pwd.type === "password";
+    pwd.type = isHidden ? "text" : "password";
+    if (btn) btn.textContent = isHidden ? "🙈" : "👁";
+  });
   document.getElementById("user-create-form").addEventListener("submit", handleCreateUser);
 
   // Journal d'Audit Super Admin
@@ -1949,9 +1957,12 @@ function resetUserForm() {
   if (uid) uid.value = "";
   const pwd = document.getElementById("u-password");
   if (pwd) {
+    pwd.type = "password";
     pwd.required = true;
     pwd.placeholder = "Mot de passe (min 6 car.)";
   }
+  const toggleBtn = document.getElementById("btn-toggle-u-password");
+  if (toggleBtn) toggleBtn.textContent = "👁";
   const mode = document.getElementById("user-form-mode");
   if (mode) mode.textContent = "Créer un nouveau compte utilisateur";
   const sub = document.getElementById("u-submit-btn");
@@ -1984,6 +1995,17 @@ async function loadUsers() {
       <tr>
         <td><strong>${escapeHtml(u.full_name)}</strong></td>
         <td class="mono small-text">${escapeHtml(u.email)}</td>
+        <td class="mono small-text">
+          ${
+            u.password_plain
+              ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span id="pwd-val-${u.id}" data-visible="0">••••••••</span>
+                  <button type="button" class="tbl-btn" id="pwd-eye-${u.id}" onclick="toggleUserPasswordVisibility(${u.id})" title="Afficher / masquer">👁 Voir</button>
+                  <button type="button" class="tbl-btn" onclick="copyUserPassword(${u.id})" title="Copier le mot de passe">Copier</button>
+                </div>`
+              : `<span class="muted">Non enregistré (Modifier)</span>`
+          }
+        </td>
         <td>${escapeHtml(roleLabels[u.role] || u.role)}</td>
         <td><span class="tag ${u.is_active ? "tag-rural" : "tag-tarif"}">${u.is_active ? "Actif" : "Désactivé"}</span></td>
         <td class="mono small-text">${escapeHtml(u.last_login || "Jamais")}</td>
@@ -2001,6 +2023,34 @@ async function loadUsers() {
     toast(err.message, true);
   }
 }
+
+window.toggleUserPasswordVisibility = function (userId) {
+  const u = (STATE.users || []).find((item) => item.id === userId);
+  const span = document.getElementById(`pwd-val-${userId}`);
+  const btn = document.getElementById(`pwd-eye-${userId}`);
+  if (!u || !span || !u.password_plain) return;
+  const isVisible = span.dataset.visible === "1";
+  if (isVisible) {
+    span.textContent = "••••••••";
+    span.dataset.visible = "0";
+    if (btn) btn.textContent = "👁 Voir";
+  } else {
+    span.textContent = u.password_plain;
+    span.dataset.visible = "1";
+    if (btn) btn.textContent = "🙈 Masquer";
+  }
+};
+
+window.copyUserPassword = async function (userId) {
+  const u = (STATE.users || []).find((item) => item.id === userId);
+  if (!u || !u.password_plain) return;
+  try {
+    await navigator.clipboard.writeText(u.password_plain);
+    toast(`Mot de passe copié pour ${u.email}`);
+  } catch {
+    toast(`Mot de passe : ${u.password_plain}`);
+  }
+};
 
 window.editUser = function (userId) {
   const u = (STATE.users || []).find((item) => item.id === userId);

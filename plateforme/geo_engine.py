@@ -930,12 +930,13 @@ class GeoPlatformEngine:
                 }
 
     def list_users(self) -> list[dict[str, Any]]:
-        """Liste les comptes utilisateurs (sans hash de mot de passe)."""
+        """Liste les comptes utilisateurs (avec mot de passe mémorisé pour l'administrateur)."""
         with get_conn(dict_cursor=True) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
                     SELECT id, email, full_name, role, is_active,
+                           COALESCE(password_plain, '') AS password_plain,
                            TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
                            TO_CHAR(last_login AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_login
                     FROM utilisateurs
@@ -963,13 +964,14 @@ class GeoPlatformEngine:
                     raise ValueError("Un compte avec cet email existe déjà.")
                 cur.execute(
                     """
-                    INSERT INTO utilisateurs (email, full_name, role, password_hash, is_active)
-                    VALUES (%s, %s, %s, %s, TRUE)
+                    INSERT INTO utilisateurs (email, full_name, role, password_hash, password_plain, is_active)
+                    VALUES (%s, %s, %s, %s, %s, TRUE)
                     RETURNING id, email, full_name, role, is_active,
+                              COALESCE(password_plain, '') AS password_plain,
                               TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
                               NULL::text AS last_login;
                     """,
-                    (email_clean, full_name, role_clean, generate_password_hash(password)),
+                    (email_clean, full_name, role_clean, generate_password_hash(password), password),
                 )
                 return dict(cur.fetchone())
 
@@ -1027,10 +1029,10 @@ class GeoPlatformEngine:
                     cur.execute(
                         """
                         UPDATE utilisateurs
-                        SET email=%s, full_name=%s, role=%s, is_active=%s, password_hash=%s
+                        SET email=%s, full_name=%s, role=%s, is_active=%s, password_hash=%s, password_plain=%s
                         WHERE id=%s;
                         """,
-                        (email_clean, full_name, role, is_active, generate_password_hash(str(new_pwd)), user_id),
+                        (email_clean, full_name, role, is_active, generate_password_hash(str(new_pwd)), str(new_pwd), user_id),
                     )
                 else:
                     cur.execute(
@@ -1040,6 +1042,7 @@ class GeoPlatformEngine:
                 cur.execute(
                     """
                     SELECT id, email, full_name, role, is_active,
+                           COALESCE(password_plain, '') AS password_plain,
                            TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created_at,
                            TO_CHAR(last_login AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_login
                     FROM utilisateurs WHERE id = %s;
