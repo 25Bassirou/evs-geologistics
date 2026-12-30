@@ -111,7 +111,56 @@ function getPointColor(p, mode) {
 }
 
 // ---------------- INITIALISATION ----------------
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const IDLE_STORAGE_KEY = "evs_tr_last_activity";
+
+function initIdleAutoLogout() {
+  let loggingOut = false;
+  let lastTouch = 0;
+
+  const markActivity = () => {
+    const now = Date.now();
+    if (now - lastTouch < 5000) return;
+    lastTouch = now;
+    try {
+      localStorage.setItem(IDLE_STORAGE_KEY, String(now));
+    } catch {}
+  };
+
+  try {
+    if (!localStorage.getItem(IDLE_STORAGE_KEY)) {
+      localStorage.setItem(IDLE_STORAGE_KEY, String(Date.now()));
+    }
+  } catch {}
+
+  const checkIdle = async () => {
+    if (loggingOut) return;
+    let last = lastTouch || Date.now();
+    try {
+      const stored = Number(localStorage.getItem(IDLE_STORAGE_KEY) || "0");
+      if (stored > 0) last = stored;
+    } catch {}
+    if (Date.now() - last >= IDLE_TIMEOUT_MS) {
+      loggingOut = true;
+      try {
+        localStorage.removeItem(IDLE_STORAGE_KEY);
+        await fetch("/api/auth/logout", { method: "POST", keepalive: true });
+      } catch {}
+      window.location.href = "/login?timeout=1";
+    }
+  };
+
+  ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"].forEach((evt) => {
+    window.addEventListener(evt, markActivity, { passive: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkIdle();
+  });
+  setInterval(checkIdle, 15000);
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
+  initIdleAutoLogout();
   initNavigation();
   initMap();
   bindUIEvents();

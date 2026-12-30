@@ -13,6 +13,7 @@ import json
 import os
 import re
 import time
+from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
@@ -31,6 +32,7 @@ app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = os.environ.get("SECRET_KEY", "evs-senegal-transport-session-2026")
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=30)
 
 engine = GeoPlatformEngine(source_dir=SOURCE_DIR, runtime_dir=RUNTIME_DIR)
 
@@ -155,23 +157,27 @@ def api_admin_required(fn: Callable[..., Any]) -> Callable[..., Any]:
 @app.route("/login", methods=["GET", "POST"])
 def login_page():
     """Page de connexion avec identifiants utilisateurs EVS."""
-    if request.method == "GET" and request.args.get("switch") == "1":
+    if request.method == "GET" and (request.args.get("switch") == "1" or request.args.get("timeout") == "1"):
         session.pop("user", None)
     if _current_user() and request.method == "GET":
         return redirect(url_for("index"))
 
     error = None
+    info = None
+    if request.method == "GET" and request.args.get("timeout") == "1":
+        info = "Votre session a été déconnectée automatiquement après 30 minutes d'inactivité."
     if request.method == "POST":
         email = request.form.get("email", "")
         password = request.form.get("password", "")
         user = engine.authenticate_user(email, password)
         if user:
+            session.permanent = True
             session["user"] = user
             _log_action("LOGIN", "session", user["id"], user["email"], {"methode": "formulaire"}, actor=user)
             return redirect(url_for("index"))
         error = "Identifiants incorrects ou compte désactivé."
 
-    return render_template("login.html", error=error)
+    return render_template("login.html", error=error, info=info)
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -188,6 +194,7 @@ def api_auth_login():
     user = engine.authenticate_user(payload.get("email", ""), payload.get("password", ""))
     if not user:
         return jsonify({"error": "Identifiants incorrects ou compte désactivé."}), 401
+    session.permanent = True
     session["user"] = user
     _log_action("LOGIN", "session", user["id"], user["email"], {"methode": "api"}, actor=user)
     return jsonify({"user": user})
@@ -229,6 +236,7 @@ def sso_login():
     user = engine.get_super_admin_by_email(data.get("email", ""))
     if not user:
         return render_template("login.html", error="Compte Super Administrateur introuvable ou désactivé."), 403
+    session.permanent = True
     session["user"] = user
     _log_action("LOGIN", "session", user["id"], user["email"], {"methode": "sso_rse"}, actor=user)
     return redirect(url_for("index"))

@@ -67,6 +67,15 @@
       font-size: 12.5px;
       margin-bottom: 16px;
     }
+    .alert-info {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      margin-bottom: 16px;
+    }
     .field {
       margin-bottom: 14px;
     }
@@ -149,8 +158,11 @@
     {% if error %}
       <div class="alert-err">{{ error }}</div>
     {% endif %}
+    {% if info %}
+      <div class="alert-info">{{ info }}</div>
+    {% endif %}
 
-    <form method="POST" action="/login">
+    <form method="POST" action="/login" id="login-form">
       <div class="field">
         <label for="email">Adresse email professionnelle</label>
         <input type="email" id="email" name="email" required autofocus placeholder="votre.nom@elephantvert.sn" />
@@ -167,5 +179,13 @@
       <span>Accès réservé au domaine Transport &amp; au Super Administrateur EVS.</span>
     </div>
   </div>
+  <script>
+    try {
+      localStorage.removeItem("evs_tr_last_activity");
+      document.getElementById("login-form")?.addEventListener("submit", () => {
+        localStorage.setItem("evs_tr_last_activity", String(Date.now()));
+      });
+    } catch {}
+  </script>
 </body>
 </html>
